@@ -32,6 +32,8 @@ namespace Scriban
         private bool _previousHasSpace;
         private bool _hasEndOfStatement;
         private bool _hasComma;
+        // The characters that would form another token with the last text written.
+        private string? _expectSpaceBefore;
         private FastStack<bool> _isWhileLoop;
 
         public ScriptPrinter(IScriptOutput output, ScriptPrinterOptions options = default(ScriptPrinterOptions))
@@ -91,6 +93,7 @@ namespace Scriban
 
         public ScriptPrinter Write(string text)
         {
+            if (text.Length > 0) HandleSpaceBefore(text[0]);
             _previousHasSpace = text.Length > 0 && char.IsWhiteSpace(text[text.Length - 1]);
             _output.Write(text);
             return this;
@@ -98,6 +101,7 @@ namespace Scriban
 
         public ScriptPrinter Write(ScriptStringSlice slice)
         {
+            if (slice.Length > 0) HandleSpaceBefore(slice[0]);
             _previousHasSpace = slice.Length > 0 && char.IsWhiteSpace(slice[slice.Length - 1]);
             _output.Write(slice);
             return this;
@@ -116,6 +120,24 @@ namespace Scriban
         {
             _expectSpace = true;
             return this;
+        }
+
+        /// <summary>
+        /// Writes a space if the next text starts with one of the specified characters.
+        /// </summary>
+        internal ScriptPrinter ExpectSpaceBefore(string characters)
+        {
+            _expectSpaceBefore = characters;
+            return this;
+        }
+
+        private void HandleSpaceBefore(char c)
+        {
+            if (_expectSpaceBefore is not null && _expectSpaceBefore.IndexOf(c) >= 0)
+            {
+                _output.Write(" ");
+            }
+            _expectSpaceBefore = null;
         }
 
         public ScriptPrinter WriteListWithCommas<T>(IList<T>? list) where T : ScriptNode

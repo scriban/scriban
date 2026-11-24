@@ -47,6 +47,11 @@ namespace Scriban.Syntax
             {
                 printer.WriteEnterCode(EscapeCount);
                 WriteWhitespaceMode(printer);
+                if (EscapeCount == 0 && WhitespaceMode == ScriptWhitespaceMode.None)
+                {
+                    // `{{ -x` is not `{{-x`
+                    printer.ExpectSpaceBefore("-~");
+                }
             }
             else
             {
