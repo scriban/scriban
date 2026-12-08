@@ -57,6 +57,9 @@ This is a test truncated
 Only three words
 Exactly five words in here
 Leading spaces...
+[   ]
+...
+Tabs and...
 TEST
 This Will Capitalize Words
 
