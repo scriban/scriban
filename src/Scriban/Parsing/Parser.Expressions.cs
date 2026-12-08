@@ -193,12 +193,12 @@ namespace Scriban.Parsing
                         break;
                     case TokenType.DoublePlus:
                     case TokenType.DoubleMinus:
-                        leftOperand = ParseIncrementDecrementExpression();
+                        leftOperand = ParseIncrementDecrementExpression(mode);
                         break;
                     default:
                         if (IsStartingAsUnaryExpression())
                         {
-                            leftOperand = ParseUnaryExpression();
+                            leftOperand = ParseUnaryExpression(mode);
                         }
                         break;
                 }
@@ -1099,7 +1099,7 @@ namespace Scriban.Parsing
             return existingKeyword;
         }
 
-        private ScriptExpression ParseIncrementDecrementExpression()
+        private ScriptExpression ParseIncrementDecrementExpression(ParseExpressionMode mode)
         {
             // Parse the operator as verbatim text
             var unaryTokenType = Current.Type;
@@ -1118,7 +1118,7 @@ namespace Scriban.Parsing
                     break;
             }
             var newPrecedence = GetDefaultUnaryOperatorPrecedence(expression.Operator);
-            expression.Right = ExpectAndParseExpression(expression, null, newPrecedence);
+            expression.Right = ExpectAndParseExpression(expression, null, newPrecedence, mode: GetUnaryOperandMode(mode));
             if (!(expression.Right is IScriptVariablePath))
             {
                 LogError($"The operand of an increment or decrement operator must be a variable, property or indexer");
@@ -1126,7 +1126,7 @@ namespace Scriban.Parsing
             return Close(expression);
         }
 
-        private ScriptExpression ParseUnaryExpression()
+        private ScriptExpression ParseUnaryExpression(ParseExpressionMode mode)
         {
             // unit test: 113-unary.txt
             var unaryExpression = Open<ScriptUnaryExpression>();
@@ -1166,8 +1166,16 @@ namespace Scriban.Parsing
             newPrecedence = GetDefaultUnaryOperatorPrecedence(unaryExpression.Operator);
 
             // unit test: 115-unary-error1.txt
-            unaryExpression.Right = ExpectAndParseExpression(unaryExpression, null, newPrecedence) ;
+            unaryExpression.Right = ExpectAndParseExpression(unaryExpression, null, newPrecedence, mode: GetUnaryOperandMode(mode));
             return Close(unaryExpression);
+        }
+
+        /// <summary>
+        /// The operand of a unary operator ends at the `:` of a conditional expression; it is parsed in the default mode otherwise.
+        /// </summary>
+        private static ParseExpressionMode GetUnaryOperandMode(ParseExpressionMode mode)
+        {
+            return mode == ParseExpressionMode.DefaultNoNamedArgument ? mode : ParseExpressionMode.Default;
         }
 
         private ScriptExpression TransformKeyword(ScriptExpression leftOperand)

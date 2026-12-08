@@ -83,6 +83,8 @@ namespace Scriban.Syntax
         {
             printer.Write(Condition);
             printer.Write(QuestionToken);
+            // Because x?!y is lexed as the `?!` operator, we need to transform x?!y to x? !y
+            printer.ExpectSpace();
             printer.Write(ThenValue);
             printer.Write(ColonToken);
             printer.Write(ElseValue);

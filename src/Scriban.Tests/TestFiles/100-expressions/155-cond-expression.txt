@@ -12,3 +12,8 @@ x = {}; x.test = true == true ? false ? 1 : 2 : 3; x.test => {{ x = {}; x.test =
 x = {}; x.test = false == true ? true ? 1 : 2 : 3; x.test => {{ x = {}; x.test = false == true ? true ? 1 : 2 : 3; x.test }}
 x = '3'; '1' | string.contains '2' ? '' : x => {{x = '3'; '1' | string.contains '2' ? '' : x}}
 true ? 1 + 2 + 3 : 4 => {{ true ? 1 + 2 + 3 : 4 }}
+true ? -1 : 1 => {{ true ? -1 : 1 }}
+false ? 1 : -1 => {{ false ? 1 : -1 }}
+true ? !false : false => {{ true ? !false : false }}
+true ? !false ? -2 : 2 : 3 => {{ true ? !false ? -2 : 2 : 3 }}
+true ? -(1 + 2) * 2 : 0 => {{ true ? -(1 + 2) * 2 : 0 }}

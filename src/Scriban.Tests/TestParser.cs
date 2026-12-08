@@ -67,6 +67,28 @@ namespace Scriban.Tests
             AssertRoundtrip(text);
         }
 
+        [TestCase("{{ x ? !y : z }}", "true")]
+        [TestCase("{{ x ? -z : z }}", "-3")]
+        [TestCase("{{ x ? -1 : 1 }}", "-1")]
+        [TestCase("{{ y ? 1 : !y }}", "true")]
+        [TestCase("{{ x ? !y ? -z : z : 1 }}", "-3")]
+        [TestCase("{{ x ? z * -z : 1 }}", "-9")]
+        [TestCase("{{ x ? !(y && x) : 1 }}", "true")]
+        [TestCase("{{ i = 1; x ? ++i : 0 }}", "2")]
+        [TestCase("{{ i = 1; y ? 0 : --i }}", "0")]
+        public void TestConditionalWithUnaryValue(string input, string expected)
+        {
+            var template = Template.Parse(input);
+            Assert.False(template.HasErrors, $"Template has errors: {template.Messages}");
+            Assert.AreEqual(expected, template.Render(new { x = true, y = false, z = 3 }));
+
+            // The text printed without trivia must parse back to the same template
+            var printed = template.ToText();
+            var reparsed = Template.Parse(printed);
+            Assert.False(reparsed.HasErrors, $"Printed template `{printed}` has errors: {reparsed.Messages}");
+            Assert.AreEqual(expected, reparsed.Render(new { x = true, y = false, z = 3 }), $"Printed template: {printed}");
+        }
+
         [Test]
         public void TestScribanIfElseFunction()
         {
