@@ -58,6 +58,8 @@ truncate: {{ "This is a long test with several chars in it but going to be trunc
 {{ "Exactly five words in here" | string.truncatewords 5 }}
 {{ "  Leading spaces are not a word" | string.truncatewords 2 }}
 [{{ "   " | string.truncatewords 2 }}]
+[{{ "   " | string.truncatewords 0 }}]
+[{{ "one two " | string.truncatewords 2 }}]
 {{ "Several words" | string.truncatewords 0 }}
 {{ "Tabs\tand\nnew lines" | string.truncatewords 2 }}
 {{ "test" | string.upcase }}

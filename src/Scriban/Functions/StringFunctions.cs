@@ -1115,21 +1115,41 @@ namespace Scriban.Functions
                 return string.Empty;
             }
 
-            var words = Regex.Split(text.Trim(), @"\s+");
-            if (words.Length <= count)
-            {
-                return text;
-            }
-
+            // Scan the words up to the first one past `count`: the text is returned unchanged when there is none
             var builder = GetTempStringBuilder();
-            for (int i = 0; i < count; i++)
+            int index = 0;
+            int wordCount = 0;
+            while (true)
             {
-                if (i > 0)
+                while (index < text.Length && char.IsWhiteSpace(text[index]))
+                {
+                    index++;
+                }
+
+                if (index == text.Length)
+                {
+                    ReleaseBuilder(builder);
+                    return text;
+                }
+
+                if (wordCount >= count)
+                {
+                    break;
+                }
+
+                int start = index;
+                while (index < text.Length && !char.IsWhiteSpace(text[index]))
+                {
+                    index++;
+                }
+
+                if (wordCount > 0)
                 {
                     builder.Append(' ');
                 }
 
-                builder.Append(words[i]);
+                builder.Append(text, start, index - start);
+                wordCount++;
             }
             builder.Append(ellipsis);
             var result = builder.ToString();
