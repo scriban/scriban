@@ -39,6 +39,13 @@ namespace Scriban.Tests
                 CreateNoWindow = true,
             };
 
+            // `dotnet test` sets MSBuild variables (MSBuildSDKsPath, MSBuildExtensionsPath...) for the SDK it runs with,
+            // and the test host passes them on. They break a nested build (MSB4216 with SDK 11): let it resolve its own SDK.
+            foreach (var key in psi.Environment.Keys.Where(key => key.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                psi.Environment.Remove(key);
+            }
+
             var output = new StringBuilder();
             var errors = new StringBuilder();
 
