@@ -1093,7 +1093,7 @@ namespace Scriban.Functions
 
         /// <summary>
         /// Truncates a string down to the number of words passed as the first parameter.
-        /// An ellipsis (...) is appended to the truncated string.
+        /// An ellipsis (...) is appended to the truncated string. A string with no more words than `count` is returned unchanged.
         /// </summary>
         /// <param name="text">The input string</param>
         /// <param name="count">The number of words to keep from the input `text` string before appending the `ellipsis`</param>
@@ -1110,29 +1110,46 @@ namespace Scriban.Functions
         public static string Truncatewords(string? text, int count, string? ellipsis = null)
         {
             ellipsis = ellipsis ?? "...";
-            if (string.IsNullOrEmpty(text))
+            if (text is null || text.Length == 0)
             {
                 return string.Empty;
             }
 
+            // Scan the words up to the first one past `count`: the text is returned unchanged when there is none
             var builder = GetTempStringBuilder();
-            bool isFirstWord = true;
-            foreach (var word in Regex.Split(text, @"\s+"))
+            int index = 0;
+            int wordCount = 0;
+            while (true)
             {
-                if (count <= 0)
+                while (index < text.Length && char.IsWhiteSpace(text[index]))
+                {
+                    index++;
+                }
+
+                if (index == text.Length)
+                {
+                    ReleaseBuilder(builder);
+                    return text;
+                }
+
+                if (wordCount >= count)
                 {
                     break;
                 }
 
-                if (!isFirstWord)
+                int start = index;
+                while (index < text.Length && !char.IsWhiteSpace(text[index]))
+                {
+                    index++;
+                }
+
+                if (wordCount > 0)
                 {
                     builder.Append(' ');
                 }
 
-                builder.Append(word);
-
-                isFirstWord = false;
-                count--;
+                builder.Append(text, start, index - start);
+                wordCount++;
             }
             builder.Append(ellipsis);
             var result = builder.ToString();
