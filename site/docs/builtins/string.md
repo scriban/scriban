@@ -299,6 +299,7 @@ string.ends_with <text> <value>
 #### Description
 
 Returns a boolean indicating whether the input string ends with the specified string `value`.
+The comparison is ordinal: case-sensitive and independent of the current culture.
 
 #### Arguments
 
@@ -838,6 +839,7 @@ string.starts_with <text> <value>
 #### Description
 
 Returns a boolean indicating whether the input string starts with the specified string `value`.
+The comparison is ordinal: case-sensitive and independent of the current culture.
 
 #### Arguments
 
