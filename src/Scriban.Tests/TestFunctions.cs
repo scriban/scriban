@@ -349,6 +349,31 @@ namespace Scriban.Tests
                 }
             }
 
+            [TestCase("da-DK")]
+            [TestCase("cs-CZ")]
+            [TestCase("en-US")]
+            [TestCase("")]
+            public void TestStartsWithAndEndsWithAreOrdinal(string cultureName)
+            {
+                var previousCulture = CultureInfo.CurrentCulture;
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+                try
+                {
+                    // With ICU, "aa" is a single letter in Danish and "ch" in Czech, and "\0" is ignored by culture comparisons.
+                    Assert.That(StringFunctions.StartsWith("Aarhus", "A"), Is.True);
+                    Assert.That(StringFunctions.StartsWith("chata", "c"), Is.True);
+                    Assert.That(StringFunctions.EndsWith("Saab", "aab"), Is.True);
+                    Assert.That(StringFunctions.EndsWith("Bach", "c"), Is.False);
+                    Assert.That(StringFunctions.EndsWith("abc", "\0"), Is.False);
+                    Assert.That(StringFunctions.StartsWith("abc", "\0a"), Is.False);
+                    Assert.That(StringFunctions.StartsWith("abc", "A"), Is.False);
+                }
+                finally
+                {
+                    CultureInfo.CurrentCulture = previousCulture;
+                }
+            }
+
             [Test]
             public void TestNullFriendlyStringFunctionsDoNotRejectNullArguments()
             {
