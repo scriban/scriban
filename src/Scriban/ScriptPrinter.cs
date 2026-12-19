@@ -133,7 +133,8 @@ namespace Scriban
 
         private void HandleSpaceBefore(char c)
         {
-            if (_expectSpaceBefore is not null && _expectSpaceBefore.IndexOf(c) >= 0)
+            // No space is needed if a trivia already provided it
+            if (_expectSpaceBefore is not null && !_previousHasSpace && _expectSpaceBefore.IndexOf(c) >= 0)
             {
                 _output.Write(" ");
             }

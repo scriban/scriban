@@ -68,6 +68,15 @@ namespace Scriban.Syntax
             {
                 printer.Write(Operator.ToText());
             }
+            // Because --x and ++x are the decrement and increment operators, we need to transform -(-x) to - -x
+            if (Operator == ScriptUnaryOperator.Negate)
+            {
+                printer.ExpectSpaceBefore("-");
+            }
+            else if (Operator == ScriptUnaryOperator.Plus)
+            {
+                printer.ExpectSpaceBefore("+");
+            }
             printer.Write(Right);
         }
 

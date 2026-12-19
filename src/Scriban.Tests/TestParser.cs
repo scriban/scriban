@@ -94,6 +94,12 @@ namespace Scriban.Tests
         [TestCase("a {{ -x + 1 }} b", "a {{ -x+1}} b", "a -1 b")]
         [TestCase("a {{- -x }}", "a{{--x}}", "a-2")]
         [TestCase("{%{{{ -x }}}%}", "{%{{{ -x }}}%}", "{{ -x }}")]
+        [TestCase("a {{ -}} b", "a {{ -}}b", "a b")]
+        [TestCase("{{ - -x }}", "{{ - -x}}", "2")]
+        [TestCase("{{ + +x }}", "{{+ +x}}", "2")]
+        [TestCase("{{ 1 + +x }}", "{{1+ +x}}", "3")]
+        [TestCase("{{ y = 5; x + ++y }}", "{{y=5; x+ ++y}}", "8")]
+        [TestCase("{{ y = 5; - --y }}", "{{y=5; - --y}}", "-4")]
         public void TestToTextKeepsTokensApart(string input, string expectedText, string expectedResult)
         {
             var template = Template.Parse(input);
@@ -105,6 +111,16 @@ namespace Scriban.Tests
             var template2 = Template.Parse(text);
             Assert.False(template2.HasErrors, $"Template has errors: {template2.Messages}");
             Assert.AreEqual(expectedResult, template2.Render(new { x = 2 }));
+        }
+
+        [TestCase("{{ -x }}")]
+        [TestCase("{{ - -x }}")]
+        [TestCase("{{ 1 + +x }}")]
+        [TestCase("{{ y = 5; x + ++y }}")]
+        public void TestToTextWithTriviaAddsNoSpace(string input)
+        {
+            var template = Template.Parse(input, lexerOptions: new LexerOptions { KeepTrivia = true });
+            Assert.AreEqual(input, template.ToText());
         }
 
         [Test]
