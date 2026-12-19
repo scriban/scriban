@@ -504,6 +504,8 @@ namespace Scriban
         /// </value>
         internal bool IsInLoop => _loops.Count > 0;
 
+        internal int TableRowColumns { get; set; } = 1;
+
         internal bool IgnoreExceptionsWhileRewritingScientific { get; set; }
 
         /// <summary>

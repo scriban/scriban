@@ -2562,18 +2562,33 @@ namespace Scriban.Syntax
             await context.WriteAsync("<tr class=\"row1\">").ConfigureAwait(false);
         }
 
+        protected override async ValueTask<object?> EvaluateImplAsync(TemplateContext context)
+        {
+            var previousColumns = context.TableRowColumns;
+            context.TableRowColumns = 1;
+            try
+            {
+                return await base.EvaluateImplAsync(context).ConfigureAwait(false);
+            }
+            finally
+            {
+                context.TableRowColumns = previousColumns;
+            }
+        }
+
         protected override async ValueTask<object?> LoopItemAsync(TemplateContext context, LoopState state)
         {
             var localIndex = state.Index;
-            var columnIndex = localIndex % _columnsCount;
+            var columnsCount = context.TableRowColumns;
+            var columnIndex = localIndex % columnsCount;
             var tableRowLoopState = (TableRowLoopState)state;
             tableRowLoopState.Col = columnIndex;
             tableRowLoopState.ColFirst = columnIndex == 0;
-            tableRowLoopState.ColLast = ((localIndex + 1) % _columnsCount) == 0;
+            tableRowLoopState.ColLast = ((localIndex + 1) % columnsCount) == 0;
             if (columnIndex == 0 && localIndex > 0)
             {
                 await context.Write("</tr>").WriteAsync(context.NewLine).ConfigureAwait(false);
-                var rowIndex = (localIndex / _columnsCount) + 1;
+                var rowIndex = (localIndex / columnsCount) + 1;
                 await context.Write("<tr class=\"row").Write(rowIndex.ToString(CultureInfo.InvariantCulture)).WriteAsync("\">").ConfigureAwait(false);
             }
 
@@ -2585,7 +2600,6 @@ namespace Scriban.Syntax
 
         protected override async ValueTask ProcessArgumentAsync(TemplateContext context, ScriptNamedArgument argument)
         {
-            _columnsCount = 1;
             if (argument.Name?.Name == "cols")
             {
                 if (argument.Value is null)
@@ -2593,12 +2607,8 @@ namespace Scriban.Syntax
                     throw new ScriptRuntimeException(argument.Span, "Invalid `cols` argument. Value is required.");
                 }
 
-                _columnsCount = context.ToInt(argument.Value.Span, await context.EvaluateAsync(argument.Value).ConfigureAwait(false));
-                if (_columnsCount <= 0)
-                {
-                    _columnsCount = 1;
-                }
-
+                var columns = context.ToInt(argument.Value.Span, await context.EvaluateAsync(argument.Value).ConfigureAwait(false));
+                context.TableRowColumns = Math.Max(1, columns);
                 return;
             }
 

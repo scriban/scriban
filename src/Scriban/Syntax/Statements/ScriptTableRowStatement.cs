@@ -23,11 +23,18 @@ namespace Scriban.Syntax
 #endif
     partial class ScriptTableRowStatement : ScriptForStatement
     {
-        private int _columnsCount;
-
-        public ScriptTableRowStatement()
+        protected override object? EvaluateImpl(TemplateContext context)
         {
-            _columnsCount = 1;
+            var previousColumns = context.TableRowColumns;
+            context.TableRowColumns = 1;
+            try
+            {
+                return base.EvaluateImpl(context);
+            }
+            finally
+            {
+                context.TableRowColumns = previousColumns;
+            }
         }
 
         protected override ScriptVariable GetLoopVariable(TemplateContext context)
@@ -37,18 +44,14 @@ namespace Scriban.Syntax
 
         protected override void ProcessArgument(TemplateContext context, ScriptNamedArgument argument)
         {
-            _columnsCount = 1;
             if (argument.Name?.Name == "cols")
             {
                 if (argument.Value is null)
                 {
                     throw new ScriptRuntimeException(argument.Span, "Invalid `cols` argument. Value is required.");
                 }
-                _columnsCount = context.ToInt(argument.Value.Span, context.Evaluate(argument.Value));
-                if (_columnsCount <= 0)
-                {
-                    _columnsCount = 1;
-                }
+                var columns = context.ToInt(argument.Value.Span, context.Evaluate(argument.Value));
+                context.TableRowColumns = Math.Max(1, columns);
                 return;
             }
             base.ProcessArgument(context, argument);
@@ -68,17 +71,18 @@ namespace Scriban.Syntax
         {
             var localIndex = state.Index;
 
-            var columnIndex = localIndex % _columnsCount;
+            var columnsCount = context.TableRowColumns;
+            var columnIndex = localIndex % columnsCount;
 
             var tableRowLoopState = (TableRowLoopState) state;
             tableRowLoopState.Col = columnIndex;
             tableRowLoopState.ColFirst = columnIndex == 0;
-            tableRowLoopState.ColLast = ((localIndex + 1) % _columnsCount) == 0;
+            tableRowLoopState.ColLast = ((localIndex + 1) % columnsCount) == 0;
 
             if (columnIndex == 0 && localIndex > 0)
             {
                 context.Write("</tr>").Write(context.NewLine);
-                var rowIndex = (localIndex / _columnsCount) + 1;
+                var rowIndex = (localIndex / columnsCount) + 1;
                 context.Write("<tr class=\"row").Write(rowIndex.ToString(CultureInfo.InvariantCulture)).Write("\">");
             }
             context.Write("<td class=\"col").Write((columnIndex + 1).ToString(CultureInfo.InvariantCulture)).Write("\">");
