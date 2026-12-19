@@ -359,6 +359,7 @@ namespace Scriban.Functions
 
         /// <summary>
         /// Returns a boolean indicating whether the input string ends with the specified string `value`.
+        /// The comparison is ordinal: case-sensitive and independent of the current culture.
         /// </summary>
         /// <param name="text">The input string</param>
         /// <param name="value">The string to look for</param>
@@ -378,7 +379,7 @@ namespace Scriban.Functions
                 return false;
             }
 
-            return text.EndsWith(value);
+            return text.EndsWith(value, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -916,6 +917,7 @@ namespace Scriban.Functions
 
         /// <summary>
         /// Returns a boolean indicating whether the input string starts with the specified string `value`.
+        /// The comparison is ordinal: case-sensitive and independent of the current culture.
         /// </summary>
         /// <param name="text">The input string</param>
         /// <param name="value">The string to look for</param>
@@ -935,7 +937,7 @@ namespace Scriban.Functions
                 return false;
             }
 
-            return text.StartsWith(value);
+            return text.StartsWith(value, StringComparison.Ordinal);
         }
 
         /// <summary>
