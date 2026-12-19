@@ -1283,7 +1283,7 @@ It uses similar syntax to a `for` statement (supporting the same parameters).
 
 ##### The `cols` parameter
 
-Defines the number of columns to output:
+Defines the number of columns to output. The value is evaluated separately for each render of the template.
 
 > **input**
 ```scriban-html

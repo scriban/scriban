@@ -379,6 +379,36 @@ namespace Scriban.Tests
         }
 
         [Test]
+        public void NestedTableRowsRestoreOuterColumns()
+        {
+            var template = Template.Parse("{{ tablerow i in (1..2) cols:2 }}{{ i }}{{ tablerow j in (1..2) }}inner{{ end }}{{ end }}");
+            var result = template.Render();
+
+            StringAssert.Contains("<td class=\"col2\">2", result);
+            StringAssert.DoesNotContain("<td class=\"col2\">inner", result);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task TableRowColumnsAreLocalToEachRender(bool renderAsync)
+        {
+            var template = Template.Parse("{{ tablerow i in items cols:n }}{{ i }}{{ end }}");
+
+            IEnumerable<int> Items()
+            {
+                yield return 1;
+                template.Render(new { items = new[] { 1 }, n = 1 });
+                yield return 2;
+            }
+
+            var expected = template.Render(new { items = new[] { 1, 2 }, n = 2 });
+            var model = new { items = Items(), n = 2 };
+            var actual = renderAsync ? await template.RenderAsync(model) : template.Render(model);
+
+            Assert.AreEqual(expected, actual);
+        }
+
+        [Test]
         public void ArrayComparisonShouldRespectLoopLimit()
         {
             // Arrays sharing structure are cheap to build but exponential to compare
