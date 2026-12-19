@@ -126,6 +126,11 @@ namespace Scriban.Syntax
             {
                 printer.ExpectSpace();
             }
+            else if (Operator == ScriptBinaryOperator.Add)
+            {
+                // Because x++ is the increment operator, we need to transform x+(+y) to x+ +y
+                printer.ExpectSpaceBefore("+");
+            }
             if (Right is not null)
             {
                 printer.Write(Right);
