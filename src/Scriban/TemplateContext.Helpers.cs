@@ -80,6 +80,7 @@ namespace Scriban
 
         private int _objectToStringLevel;
         private int _currentToStringLength;
+        private string? _concatenationOperand;
         private long _currentOutputLength;
         private bool _hasOutputLimitEllipsis;
         private int _renderDepth;
@@ -112,7 +113,33 @@ namespace Scriban
         /// <exception cref="ScriptRuntimeException">The string conversion limit is reached and <see cref="OnStringLimit"/> is <see cref="ScriptLimitBehavior.Throw"/>.</exception>
         public virtual string? ObjectToString(object? value, bool nested = false)
         {
+            if (!nested && value is string text && ReferenceEquals(text, _concatenationOperand))
+            {
+                return text;
+            }
             return ObjectToStringCore(value, nested);
+        }
+
+        internal string GetConcatenationOperand(object? value)
+        {
+            if (value is string raw && GetType() == typeof(TemplateContext)) return raw;
+            if (value is not string text || LimitToString <= 0 || text.Length != LimitToString)
+            {
+                return ObjectToString(value) ?? string.Empty;
+            }
+
+            // Preserve host overrides. If an override delegates this exact-fit operand to
+            // base, leave the boundary check to concatenation instead of truncating it.
+            var previous = _concatenationOperand;
+            try
+            {
+                _concatenationOperand = text;
+                return ObjectToString(text) ?? string.Empty;
+            }
+            finally
+            {
+                _concatenationOperand = previous;
+            }
         }
 
         internal string? ObjectToStringCore(object? value, bool nested, bool formatScriptObject = false)

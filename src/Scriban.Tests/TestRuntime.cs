@@ -566,6 +566,193 @@ namespace Scriban.Tests
             AssertEvaluateWithLimitToString("date.parse '2016/01/05' | date.to_string ('%Y' * 3)", 0, "201620162016");
         }
 
+        [Test]
+        public void StringInterpolationDoublingLoopShouldRespectLimitToString()
+        {
+            const string script = "{{ s = 'x' }}{{ for i in 1..27 }}{{ s = $\"{s}{s}\" }}{{ end }}{{ s.size }}";
+            AssertLimitToStringExceeded(script, 1000);
+            // Also verify default LimitToString (1,048,576) stops the doubling loop before exhausting memory
+            var template = Template.Parse(script);
+            Assert.False(template.HasErrors, template.Messages.ToString());
+            var exception = Assert.Throws<ScriptRuntimeException>(() => template.Render(new TemplateContext()));
+            StringAssert.Contains("LimitToString", exception!.Message);
+        }
+
+        [Test]
+        public async Task StringInterpolationDoublingLoopShouldRespectLimitToStringAsync()
+        {
+            const string script = "{{ s = 'x' }}{{ for i in 1..27 }}{{ s = $\"{s}{s}\" }}{{ end }}{{ s.size }}";
+            await AssertLimitToStringExceededAsync(script, 1000);
+            var template = Template.Parse(script);
+            Assert.False(template.HasErrors, template.Messages.ToString());
+            var exception = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(new TemplateContext()));
+            StringAssert.Contains("LimitToString", exception!.Message);
+        }
+
+        [Test]
+        public void StringInterpolationShouldRespectLimitToStringBoundaries()
+        {
+            // Exact boundary (== LimitToString) succeeds; LimitToString + 1 throws
+            AssertEvaluateWithLimitToString("$\"{text}\"", 10, "0123456789", "0123456789");
+            AssertLimitToStringExceeded("{{ x = $\"{text}\"; x.size }}", 10, "0123456789a");
+
+            // Literal-only interpolated string
+            AssertEvaluateWithLimitToString("$\"0123456789\"", 10, "0123456789");
+            AssertLimitToStringExceeded("{{ x = $\"0123456789a\"; x.size }}", 10);
+
+            // Multi-part interpolation (literals + expressions + trailing empty/null parts)
+            AssertEvaluateWithLimitToString("$\"ab{'cd'}ef{'gh'}\"", 8, "abcdefgh");
+            AssertEvaluateWithLimitToString("$\"{'12345'}{'67890'}{null}{''}\"", 10, "1234567890");
+            AssertLimitToStringExceeded("{{ x = $\"ab{'cd'}ef{'gh'}\"; x.size }}", 7);
+            AssertLimitToStringExceeded("{{ x = $\"{'abc'}{'def'}{'ghi'}\"; x.size }}", 8);
+
+            // Nested interpolation
+            AssertEvaluateWithLimitToString("$\"{$\"{'ab'}{'cd'}\"}{$\"{'ef'}{'gh'}\"}\"", 8, "abcdefgh");
+            AssertLimitToStringExceeded("{{ x = $\"{$\"{'ab'}{'cd'}\"}{$\"{'ef'}{'gh'}\"}\"; x.size }}", 7);
+
+            // Disabled limits (LimitToString <= 0)
+            AssertEvaluateWithLimitToString("$\"{'12345'}{'678901'}\"", 0, "12345678901");
+            AssertEvaluateWithLimitToString("$\"{'12345'}{'678901'}\"", -1, "12345678901");
+            AssertEvaluateWithLimitToString("s = 'x'; for i in 1..5; s = $\"{s}{s}\"; end; s", 0, new string('x', 32));
+            AssertEvaluateWithLimitToString("s = 'x'; for i in 1..5; s = $\"{s}{s}\"; end; s", -1, new string('x', 32));
+        }
+
+        [Test]
+        public async Task StringInterpolationShouldRespectLimitToStringBoundariesAsync()
+        {
+            await AssertEvaluateWithLimitToStringAsync("$\"{text}\"", 10, "0123456789", "0123456789");
+            await AssertLimitToStringExceededAsync("{{ x = $\"{text}\"; x.size }}", 10, "0123456789a");
+
+            await AssertEvaluateWithLimitToStringAsync("$\"ab{'cd'}ef{'gh'}\"", 8, "abcdefgh");
+            await AssertEvaluateWithLimitToStringAsync("$\"{'12345'}{'67890'}{null}{''}\"", 10, "1234567890");
+            await AssertLimitToStringExceededAsync("{{ x = $\"ab{'cd'}ef{'gh'}\"; x.size }}", 7);
+            await AssertLimitToStringExceededAsync("{{ x = $\"{'abc'}{'def'}{'ghi'}\"; x.size }}", 8);
+
+            await AssertEvaluateWithLimitToStringAsync("$\"{$\"{'ab'}{'cd'}\"}{$\"{'ef'}{'gh'}\"}\"", 8, "abcdefgh");
+            await AssertLimitToStringExceededAsync("{{ x = $\"{$\"{'ab'}{'cd'}\"}{$\"{'ef'}{'gh'}\"}\"; x.size }}", 7);
+
+            await AssertEvaluateWithLimitToStringAsync("$\"{'12345'}{'678901'}\"", 0, "12345678901");
+            await AssertEvaluateWithLimitToStringAsync("$\"{'12345'}{'678901'}\"", -1, "12345678901");
+        }
+
+        [Test]
+        public void StringInterpolationShouldEnforceThrowPolicyAndNonStringGuards()
+        {
+            // Allocation guard throws even when OnStringLimit is Truncate (default)
+            var truncateContext = new TemplateContext { LimitToString = 8, OutputLimit = 0, OnStringLimit = ScriptLimitBehavior.Truncate };
+            var overflowTemplate = Template.Parse("{{ $\"{'12345'}{'6789'}\" }}");
+            var ex = Assert.Throws<ScriptRuntimeException>(() => overflowTemplate.Render(truncateContext));
+            StringAssert.Contains("LimitToString `8`", ex!.Message);
+
+            // Rendering an exact-limit interpolated string still applies normal ObjectToString rendering truncation
+            var exactTemplate = Template.Parse("{{ $\"{'1234'}{'5678'}\" }}");
+            Assert.AreEqual("12345678...", exactTemplate.Render(truncateContext));
+
+            // With OnStringLimit = Throw, evaluating exact-limit string interpolation still succeeds
+            var throwContext = new TemplateContext { LimitToString = 8, OutputLimit = 0, OnStringLimit = ScriptLimitBehavior.Throw };
+            var exactExpr = Template.Parse("$\"{'1234'}{'5678'}\"", lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
+            Assert.AreEqual("12345678", exactExpr.Evaluate(throwContext));
+
+            // Non-string values (objects, arrays, booleans) go through ObjectToString and enforce LimitToString & ObjectRecursionLimit
+            var objContext = new TemplateContext { LimitToString = 16, OutputLimit = 0 };
+            objContext.PushGlobal(new ScriptObject
+            {
+                { "big", new ScriptObject { ["a"] = new string('x', 64) } },
+                { "arr", new ScriptArray { 1, 2, 3 } },
+                { "flag", true },
+            });
+            Assert.AreEqual("true:[1, 2, 3]", Template.Parse("$\"{flag}:{arr}\"", lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly }).Evaluate(objContext));
+            var bigEx = Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ x = $\"{big}\"; x.size }}").Render(objContext));
+            StringAssert.Contains("LimitToString", bigEx!.Message);
+
+            // Self-referencing ScriptObject in interpolation must fail cleanly via ObjectRecursionLimit instead of stack overflowing
+            var cyclic = new ScriptObject();
+            cyclic["self"] = cyclic;
+            var cyclicContext = new TemplateContext { LimitToString = 1024, OutputLimit = 0 };
+            cyclicContext.PushGlobal(new ScriptObject { { "cyclic", cyclic } });
+            var cyclicEx = Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ x = $\"{cyclic}\"; x.size }}").Render(cyclicContext));
+            StringAssert.Contains("Structure is too deeply nested or contains reference loops", cyclicEx!.Message);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task StringConcatenationHonorsHostFormatting(bool useAsync)
+        {
+            var context = new StringFormattingContext { LimitToString = 6, OnStringLimit = ScriptLimitBehavior.Throw };
+            var template = Template.Parse("s = 'secret' + 'ab'; s += 'secret'; s", lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
+            Assert.False(template.HasErrors, template.Messages.ToString());
+            Assert.AreEqual("*ab*", useAsync ? await template.EvaluateAsync(context) : template.Evaluate(context));
+
+            context.PushGlobal(new ScriptObject { ["text"] = "123456" });
+            var exact = Template.Parse("text + ''", lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
+            Assert.AreEqual("123456", useAsync ? await exact.EvaluateAsync(context) : exact.Evaluate(context));
+            Assert.Throws<ScriptRuntimeException>(() => context.ObjectToString("123456"));
+        }
+
+        private sealed class StringFormattingContext : TemplateContext
+        {
+            public override string? ObjectToString(object? value, bool nested = false)
+            {
+                return value switch
+                {
+                    "secret" => "*",
+                    42 or "?" => "answer",
+                    _ => base.ObjectToString(value, nested)
+                };
+            }
+        }
+
+        [TestCase("$\"{42}!\"", 0)]
+        [TestCase("'!' + 42", 4)]
+        [TestCase("'?' + '!'", 4)]
+        [TestCase("x = '!'; x += 42", 9)]
+        public void StringGuardsCheckHostFormattedLength(string expression, int offset)
+        {
+            var context = new StringFormattingContext { LimitToString = 6, OutputLimit = 0 };
+            var template = Template.Parse(expression, lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
+            Assert.False(template.HasErrors, template.Messages.ToString());
+            var sync = AssertThrows<ScriptRuntimeException>(() => template.Evaluate(context));
+            var asyncError = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.EvaluateAsync(context));
+            StringAssert.Contains("LimitToString `6`", sync.Message);
+            Assert.AreEqual(offset, sync.Span.Start.Offset);
+            Assert.AreEqual(sync.Message, asyncError?.Message);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task InterpolationUsesContextFormatting(bool useAsync)
+        {
+            var context = new TemplateContext();
+            var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+            culture.NumberFormat.NumberDecimalSeparator = ",";
+            context.PushCulture(culture);
+            var template = Template.Parse("$\"{1.5}:{false}:{empty}:{[1, 2]}\"", lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
+            Assert.False(template.HasErrors, template.Messages.ToString());
+            Assert.AreEqual("1,5:false::[1, 2]", useAsync ? await template.EvaluateAsync(context) : template.Evaluate(context));
+        }
+
+        [Test]
+        public void StringConcatenationShouldRespectLimitToString()
+        {
+            AssertLimitToStringExceeded("{{ s = 'x'; for i in 1..25; s = s + s; end; s.size }}", 1000);
+            AssertLimitToStringExceeded("{{ s = 'x'; for i in 1..25; s += s; end; s.size }}", 1000);
+            AssertLimitToStringExceeded("{{ x = '12345' + '678901'; x.size }}", 10);
+            AssertEvaluateWithLimitToString("'12345' + '67890'", 10, "1234567890");
+            AssertEvaluateWithLimitToString("'1234567890' + ''", 10, "1234567890");
+            AssertEvaluateWithLimitToString("'12345' + '678901'", 0, "12345678901");
+            AssertEvaluateWithLimitToString("'12345' + '678901'", -1, "12345678901");
+        }
+
+        [Test]
+        public async Task StringConcatenationShouldRespectLimitToStringAsync()
+        {
+            await AssertLimitToStringExceededAsync("{{ s = 'x'; for i in 1..25; s = s + s; end; s.size }}", 1000);
+            await AssertLimitToStringExceededAsync("{{ s = 'x'; for i in 1..25; s += s; end; s.size }}", 1000);
+            await AssertLimitToStringExceededAsync("{{ x = '12345' + '678901'; x.size }}", 10);
+            await AssertEvaluateWithLimitToStringAsync("'12345' + '67890'", 10, "1234567890");
+            await AssertEvaluateWithLimitToStringAsync("'12345' + '678901'", 0, "12345678901");
+        }
+
         private static void AssertLimitToStringExceeded(string script, int limitToString, string? text = null)
         {
             var template = Template.Parse(script);
@@ -577,6 +764,18 @@ namespace Scriban.Tests
             StringAssert.Contains("LimitToString", exception!.Message);
         }
 
+        private static async Task AssertLimitToStringExceededAsync(string script, int limitToString, string? text = null)
+        {
+            var template = Template.Parse(script);
+            Assert.False(template.HasErrors, template.Messages.ToString());
+            var context = CreateLimitToStringContext(limitToString, text);
+
+            var exception = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(context));
+
+            StringAssert.Contains("LimitToString", exception!.Message);
+            await Task.CompletedTask;
+        }
+
         private static void AssertEvaluateWithLimitToString(string expression, int limitToString, string expected, string? text = null)
         {
             // Evaluate instead of Render: rendering a string that reaches LimitToString truncates it with `...`
@@ -585,6 +784,15 @@ namespace Scriban.Tests
             var context = CreateLimitToStringContext(limitToString, text);
 
             Assert.AreEqual(expected, template.Evaluate(context));
+        }
+
+        private static async Task AssertEvaluateWithLimitToStringAsync(string expression, int limitToString, string expected, string? text = null)
+        {
+            var template = Template.Parse(expression, lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
+            Assert.False(template.HasErrors, template.Messages.ToString());
+            var context = CreateLimitToStringContext(limitToString, text);
+
+            Assert.AreEqual(expected, await template.EvaluateAsync(context));
         }
 
         private static TemplateContext CreateLimitToStringContext(int limitToString, string? text)

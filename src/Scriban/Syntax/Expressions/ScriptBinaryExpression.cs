@@ -320,7 +320,15 @@ namespace Scriban.Syntax
             switch (op)
             {
                 case ScriptBinaryOperator.Add:
-                    return (context.ObjectToString(left) ?? string.Empty) + (context.ObjectToString(right) ?? string.Empty);
+                {
+                    var leftStr = context.GetConcatenationOperand(left);
+                    var rightStr = context.GetConcatenationOperand(right);
+                    if (context.LimitToString > 0 && (long)leftStr.Length + rightStr.Length > context.LimitToString)
+                    {
+                        throw new ScriptRuntimeException(span, $"String concatenation exceeds LimitToString `{context.LimitToString}`.");
+                    }
+                    return leftStr + rightStr;
+                }
                 case ScriptBinaryOperator.Multiply:
 
                     var spanMultiplier = rightSpan;

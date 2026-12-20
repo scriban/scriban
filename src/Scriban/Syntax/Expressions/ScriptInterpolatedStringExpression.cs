@@ -3,8 +3,8 @@
 // See license.txt file in the project root for full license information.
 
 #nullable enable
-using System;
-using System.Threading.Tasks;
+using System.Text;
+using Scriban.Parsing;
 
 namespace Scriban.Syntax
 {
@@ -36,16 +36,14 @@ namespace Scriban.Syntax
             context.PushPipeArguments();
             try
             {
-                var builder = new System.Text.StringBuilder(); // TODO: use thread local
+                string? first = null;
+                StringBuilder? builder = null;
                 foreach (var scriptExpression in Parts)
                 {
                     var value = context.Evaluate(scriptExpression);
-                    if (value is not null)
-                    {
-                        builder.Append(value);
-                    }
+                    AppendPart(context, ref first, ref builder, Span, value);
                 }
-                return builder.ToString();
+                return builder is not null ? builder.ToString() : first ?? string.Empty;
             }
             finally
             {
@@ -53,6 +51,42 @@ namespace Scriban.Syntax
                 {
                     context.PopPipeArguments();
                 }
+            }
+        }
+
+        private static void AppendPart(TemplateContext context, ref string? first, ref StringBuilder? builder, SourceSpan span, object? value)
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            var text = value as string ?? context.ObjectToString(value);
+            if (text is null || text.Length == 0)
+            {
+                return;
+            }
+
+            var currentLength = builder is not null ? builder.Length : (first?.Length ?? 0);
+            if (context.LimitToString > 0 && (long)currentLength + text.Length > context.LimitToString)
+            {
+                throw new ScriptRuntimeException(span, $"Interpolated string exceeds LimitToString `{context.LimitToString}`.");
+            }
+
+            if (builder is not null)
+            {
+                builder.Append(text);
+            }
+            else if (first is null)
+            {
+                first = text;
+            }
+            else
+            {
+                var combinedLength = (long)first.Length + text.Length;
+                builder = combinedLength <= int.MaxValue ? new StringBuilder((int)combinedLength) : new StringBuilder();
+                builder.Append(first);
+                builder.Append(text);
             }
         }
 

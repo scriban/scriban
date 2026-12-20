@@ -2109,17 +2109,15 @@ namespace Scriban.Syntax
             context.PushPipeArguments();
             try
             {
-                var builder = new System.Text.StringBuilder(); // TODO: use thread local
+                string? first = null;
+                StringBuilder? builder = null;
                 foreach (var scriptExpression in Parts)
                 {
                     var value = await context.EvaluateAsync(scriptExpression).ConfigureAwait(false);
-                    if (value is not null)
-                    {
-                        builder.Append(value);
-                    }
+                    AppendPart(context, ref first, ref builder, Span, value);
                 }
 
-                return builder.ToString();
+                return builder is not null ? builder.ToString() : first ?? string.Empty;
             }
             finally
             {
