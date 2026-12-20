@@ -2029,6 +2029,44 @@ Tax: {{ 7 | match_tax }}";
             Assert.True(result.Contains("The object is readonly"), $"The exception string `{result}` does not contain \"The object is readonly\"");
         }
 
+        [TestCase("{{ items[0] = 2 }}")]
+        [TestCase("{{ items[2] = 2 }}")]
+        public void TestReadOnlyScriptArrayRejectsIndexAssignment(string script)
+        {
+            var items = new ScriptArray { 1 };
+            items.IsReadOnly = true;
+            var context = new TemplateContext();
+            context.PushGlobal(new ScriptObject { ["items"] = items });
+
+            var exception = AssertThrows<ScriptRuntimeException>(() => Template.Parse(script).Render(context));
+            StringAssert.Contains("The object is readonly", exception.Message);
+            Assert.That(items.ToArray(), Is.EqualTo(new object[] { 1 }));
+        }
+
+        [Test]
+        public void TestReadOnlyScriptArrayRejectsListMutations()
+        {
+            IList items = new ScriptArray<int> { 1 };
+            ((IScriptObject)items).IsReadOnly = true;
+
+            Assert.Throws<InvalidOperationException>(() => items[0] = 2);
+            Assert.Throws<InvalidOperationException>(() => items.Add(2));
+            Assert.Throws<InvalidOperationException>(() => items.Insert(0, 2));
+            Assert.Throws<InvalidOperationException>(() => items.Remove(1));
+            Assert.That(items, Is.EqualTo(new[] { 1 }));
+        }
+
+        [Test]
+        public void TestReadOnlyScriptObjectRejectsRemovalAndImports()
+        {
+            var target = new ScriptObject { ["original"] = 1, IsReadOnly = true };
+            Assert.Throws<InvalidOperationException>(() => ((IDictionary)target).Remove("original"));
+            Assert.Throws<InvalidOperationException>(() => target.Import(new ScriptObject { ["added"] = 2 }));
+            Assert.Throws<InvalidOperationException>(() => target.Import(new { Added = 2 }));
+            Assert.That(target.Count, Is.EqualTo(1));
+            Assert.That(target["original"], Is.EqualTo(1));
+        }
+
         [Test]
         public void TestDynamicVariable()
         {

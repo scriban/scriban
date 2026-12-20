@@ -217,6 +217,7 @@ namespace Scriban.Runtime
 
         int IList.Add(object? value)
         {
+            this.AssertNotReadOnly();
             ((IList)_values).Add(ConvertValue(value));
             return 0;
         }
@@ -239,6 +240,7 @@ namespace Scriban.Runtime
 
         void IList.Insert(int index, object? value)
         {
+            this.AssertNotReadOnly();
             ((IList)_values).Insert(index, ConvertValue(value));
         }
 
@@ -277,6 +279,7 @@ namespace Scriban.Runtime
 
         void IList.Remove(object? value)
         {
+            this.AssertNotReadOnly();
             ((IList)_values).Remove(ConvertValue(value));
         }
 
@@ -293,7 +296,11 @@ namespace Scriban.Runtime
         object? IList.this[int index]
         {
             get => this[index];
-            set => ((IList)_values)[index] = ConvertValue(value);
+            set
+            {
+                this.AssertNotReadOnly();
+                ((IList)_values)[index] = ConvertValue(value);
+            }
         }
 
         public virtual bool Remove(T item)

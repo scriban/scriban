@@ -334,16 +334,18 @@ For example, if we re-use the previous `MyObject` directly as a variable in a `S
 
 ## Read-only properties
 
-Runtime equivalent of the language `readonly <var>` statement, you can easily define a variable of a `ScriptObject` as read-only
+To make one variable read-only for templates, use the runtime equivalent of `readonly <var>`:
 
   ```csharp
   var scriptObject1 = new ScriptObject();
   // The variable `var1` is immutable
   scriptObject1.SetValue("var1", "My immutable variable", true);
 
-  // Or or an existing property/function member:
-  scriptObject1.SetReadonly("var1", true);
+  // Or mark an existing member as read-only:
+  scriptObject1.SetReadOnly("var1", true);
   ```
+
+To prevent changes to the whole `ScriptObject` or `ScriptArray`, set `IsReadOnly = true`. This blocks writes through collection interfaces and template index assignments, but does not freeze nested values. Host code must make the object writable again before using methods such as `SetValue`, `Clear`, or copying members into it with `CopyTo`.
 
 ## The builtin functions
 
