@@ -585,7 +585,7 @@ namespace Scriban
         }
 
         /// <summary>
-        /// Writes an object value to the current <see cref="Output"/>.
+        /// Writes an object value to the current <see cref="Output"/>, encoded with <see cref="ValueEncoder"/> when it is set.
         /// </summary>
         /// <param name="span">The span of the object to render.</param>
         /// <param name="textAsObject">The text as object.</param>
@@ -597,7 +597,7 @@ namespace Scriban
                 var text = ObjectToString(textAsObject);
                 if (text is not null)
                 {
-                    await WriteAsync(text).ConfigureAwait(false);
+                    await WriteAsync(EncodeValue(textAsObject, text)).ConfigureAwait(false);
                 }
             }
             return this;
@@ -682,7 +682,7 @@ namespace Scriban.Functions
 
             Template template = await context.GetOrCreateTemplateAsync(templatePath, resolvedCallerContext).ConfigureAwait(false);
 
-            return await context.RenderTemplateAsync(template, arguments, resolvedCallerContext).ConfigureAwait(false);
+            return context.ToRawText(await context.RenderTemplateAsync(template, arguments, resolvedCallerContext).ConfigureAwait(false));
         }
     }
     /// <summary>
@@ -715,7 +715,7 @@ namespace Scriban.Functions
 
             if (templateNames is null)
             {
-                return string.Empty;
+                return context.ToRawText(string.Empty);
             }
 
             var separator = await RenderComponentAsync(context, resolvedCallerContext, arguments, context.ObjectToString(arguments[1]) ?? string.Empty).ConfigureAwait(false);
@@ -750,13 +750,14 @@ namespace Scriban.Functions
                 sb.Append(end);
             }
 
-            return sb.ToString();
+            return context.ToRawText(sb.ToString());
         }
 
         private async ValueTask<string> RenderComponentAsync(TemplateContext context, ScriptNode callerContext, ScriptArray arguments, string component)
         {
+            // A plain separator or delimiter is a value, unless there is none
             if (!component.StartsWith("tpl:"))
-                return component;
+                return component.Length == 0 ? component : context.EncodeValue(component, component) ?? string.Empty;
 
             var path = context.GetTemplatePathFromName(component.Substring(4), callerContext);
             if (path is null)
@@ -1126,7 +1127,7 @@ namespace Scriban.Syntax
             finally
             {
                 var result = context.PopOutput();
-                await context.SetValueAsync(target, result).ConfigureAwait(false);
+                await context.SetValueAsync(target, context.ToRawText(result)).ConfigureAwait(false);
             }
 
             return null;

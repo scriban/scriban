@@ -60,6 +60,7 @@ List of all the builtin <string> functions:
  pad_right
  pluralize
  prepend
+ raw
  remove
  remove_first
  remove_last

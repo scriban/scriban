@@ -102,3 +102,5 @@ Test Convert from string to numbers:
 hello{{ "world" | string.pad_left 10 }}
 Is "Scriban" equal to "SCRIBAN": {{ "Scriban" | string.equals_ignore_case "SCRIBAN" }}
 Is "Scriban" equal to "Liquid": {{ "Scriban" | string.equals_ignore_case "Liquid" }}
+"<b>" | string.raw: {{ "<b>" | string.raw }}
+null | string.raw: [{{ null | string.raw }}]

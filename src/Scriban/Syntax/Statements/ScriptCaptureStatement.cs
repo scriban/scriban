@@ -61,7 +61,7 @@ namespace Scriban.Syntax
             finally
             {
                 var result = context.PopOutput();
-                context.SetValue(target, result);
+                context.SetValue(target, context.ToRawText(result));
             }
             return null;
         }

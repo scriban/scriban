@@ -102,3 +102,5 @@ hello     world
 hello     world
 Is "Scriban" equal to "SCRIBAN": true
 Is "Scriban" equal to "Liquid": false
+"<b>" | string.raw: <b>
+null | string.raw: []

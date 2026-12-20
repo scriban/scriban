@@ -47,7 +47,7 @@ namespace Scriban.Functions
 
             if (templateNames is null)
             {
-                return string.Empty;
+                return context.ToRawText(string.Empty);
             }
 
             var separator = RenderComponent(context, resolvedCallerContext, arguments, context.ObjectToString(arguments[1]) ?? string.Empty);
@@ -82,7 +82,7 @@ namespace Scriban.Functions
                 sb.Append(end);
             }
 
-            return sb.ToString();
+            return context.ToRawText(sb.ToString());
         }
 
         public int RequiredParameterCount => 2;
@@ -112,8 +112,9 @@ namespace Scriban.Functions
 
         private string RenderComponent(TemplateContext context, ScriptNode callerContext, ScriptArray arguments, string component)
         {
+            // A plain separator or delimiter is a value, unless there is none
             if (!component.StartsWith("tpl:"))
-                return component;
+                return component.Length == 0 ? component : context.EncodeValue(component, component) ?? string.Empty;
 
             var path = context.GetTemplatePathFromName(component.Substring(4), callerContext);
             if (path is null)

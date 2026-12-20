@@ -156,7 +156,7 @@ namespace Scriban.Functions
                     {
                         context.PopOutput();
                     }
-                    return output.ToString();
+                    return context.ToRawText(output.ToString());
                 }
                 catch (Exception ex)
                 {

@@ -555,6 +555,28 @@ namespace Scriban.Functions
         }
 
         /// <summary>
+        /// Marks a string as raw text, so that it is written as-is instead of being encoded by `TemplateContext.ValueEncoder`.
+        /// </summary>
+        /// <param name="context">The template context.</param>
+        /// <param name="text">The input string</param>
+        /// <returns>The input string as a raw text</returns>
+        /// <remarks>
+        /// Only use this function with a text that is safe to write as-is. A function or an operator that builds a new
+        /// text from a raw text returns a regular value. Without a `TemplateContext.ValueEncoder`, values are not
+        /// encoded and this function returns the input string unchanged.
+        /// ```scriban-html
+        /// {{ "&lt;b&gt;bold&lt;/b&gt;" | string.raw }}
+        /// ```
+        /// ```html
+        /// &lt;b&gt;bold&lt;/b&gt;
+        /// ```
+        /// </remarks>
+        public static object? Raw(TemplateContext context, string? text)
+        {
+            return text is null ? null : context.ToRawText(text);
+        }
+
+        /// <summary>
         /// Removes all occurrences of a substring from a string.
         /// </summary>
         /// <param name="text">The input string</param>

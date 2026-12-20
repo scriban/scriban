@@ -47,7 +47,7 @@ namespace Scriban.Functions
 
             Template template = context.GetOrCreateTemplate(templatePath, resolvedCallerContext);
 
-            return context.RenderTemplate(template, arguments, resolvedCallerContext);
+            return context.ToRawText(context.RenderTemplate(template, arguments, resolvedCallerContext));
         }
 
         public int RequiredParameterCount => 1;
