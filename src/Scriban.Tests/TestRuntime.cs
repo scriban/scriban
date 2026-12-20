@@ -314,17 +314,17 @@ namespace Scriban.Tests
         [Test]
         public void BigIntegerShiftShouldRejectOversizedAmounts()
         {
-            var template = Template.Parse("{{ 1 << 1048577 }}");
+            var template = Template.Parse("{{ 1 << 65537 }}");
 
             var exception = Assert.Throws<ScriptRuntimeException>(() => template.Render());
 
             StringAssert.Contains("Shift amount", exception!.Message);
         }
 
-        [TestCase("{{ x = 1 << 1000000; for i in 1..6; x = x * x; end; 'done' }}")]
-        [TestCase("{{ x = 1 << 1048576; x << 1048576 }}")]
-        [TestCase("{{ x = 1 << 1048576; x = x << 63; x + x }}")]
-        [TestCase("{{ x = 1 << 1048576; x = x << 63; -x - x }}")]
+        [TestCase("{{ x = 1 << 65000; for i in 1..6; x = x * x; end; 'done' }}")]
+        [TestCase("{{ x = 1 << 65536; x << 65536 }}")]
+        [TestCase("{{ x = 1 << 65536; x = x << 63; x + x }}")]
+        [TestCase("{{ x = 1 << 65536; x = x << 63; -x - x }}")]
         public void BigIntegerOperationsShouldRejectOversizedResults(string script)
         {
             var template = Template.Parse(script);
@@ -347,7 +347,7 @@ namespace Scriban.Tests
         }
 
         [TestCase("{{ (1 << 100) * (1 << 100) == 1 << 200 }}", "true")]
-        [TestCase("{{ ((1 << 1048576) - 1) > 0 }}", "true")]
+        [TestCase("{{ ((1 << 65536) - 1) > 0 }}", "true")]
         public void BigIntegerOperationsShouldWorkWithinLimits(string script, string expected)
         {
             Assert.AreEqual(expected, Template.Parse(script).Render());

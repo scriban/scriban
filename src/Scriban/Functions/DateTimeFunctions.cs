@@ -342,7 +342,7 @@ namespace Scriban.Functions
             bool hasZ = text.TrimEnd().EndsWith("Z", StringComparison.OrdinalIgnoreCase);
             var dateTimeStyle = hasOffset || hasZ ? DateTimeStyles.None : DateTimeStyles.AssumeLocal;
 
-            var currentCulture = (culture is not null ? CultureInfo.GetCultureInfo(culture) : context.CurrentCulture) ?? context.CurrentCulture;
+            var currentCulture = (culture is not null ? MathFunctions.GetCultureInfo(culture) : context.CurrentCulture) ?? context.CurrentCulture;
             var customFormat = ParseCustomFormat(currentCulture, pattern, out var inputCulture, context.LimitToString, context);
 
             var result = new DateTime();
@@ -440,7 +440,7 @@ namespace Scriban.Functions
             {
                 return null;
             }
-            var outputCulture = (output_culture is not null ? CultureInfo.GetCultureInfo(output_culture) : context.CurrentCulture) ?? context.CurrentCulture;
+            var outputCulture = (output_culture is not null ? MathFunctions.GetCultureInfo(output_culture) : context.CurrentCulture) ?? context.CurrentCulture;
             return FormatDateTime(datetime.Value, output_pattern ?? DefaultFormat, outputCulture, context.LimitToString, context);
         }
 
@@ -655,7 +655,7 @@ namespace Scriban.Functions
 
         private string? ToStringTrampoline(TemplateContext context, DateTime? date, string pattern, string? culture = null)
         {
-            var cultureObject = culture is not null ? CultureInfo.GetCultureInfo(culture) : null;
+            var cultureObject = culture is not null ? MathFunctions.GetCultureInfo(culture) : null;
             return ToString(context, date, pattern, cultureObject ?? context.CurrentCulture);
         }
     }

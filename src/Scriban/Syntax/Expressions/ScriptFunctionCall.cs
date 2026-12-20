@@ -198,13 +198,13 @@ namespace Scriban.Syntax
                 }
                 else
                 {
-                    throw new ScriptRuntimeException(callerSpan, $"Invalid target function `{functionObject}` ({context.GetTypeName(functionObject)})");
+                    throw new ScriptRuntimeException(callerSpan, $"Invalid target function `{context.FormatErrorValue(functionObject)}` ({context.GetTypeName(functionObject)})");
                 }
             }
 
             if (function.ParameterCount >= MaximumParameterCount)
             {
-                throw new ScriptRuntimeException(callerSpan, $"Out of range number of parameters {function.ParameterCount} for target function `{functionObject}`. The maximum number of parameters for a function is: {MaximumParameterCount}.");
+                throw new ScriptRuntimeException(callerSpan, $"Out of range number of parameters {function.ParameterCount} for target function `{context.FormatErrorValue(functionObject)}`. The maximum number of parameters for a function is: {MaximumParameterCount}.");
             }
 
             // Generates an error only if the context is configured for it
@@ -308,7 +308,7 @@ namespace Scriban.Syntax
                     var index = GetParameterIndexByName(function, ex.ParamName);
                     if (index >= 0 && arguments is not null && index < arguments.Count)
                     {
-                        throw new ScriptRuntimeException(arguments[index].Span, ex.Message);
+                        throw new ScriptRuntimeException(arguments[index].Span, ex.Message) { IsLimitException = ScriptRuntimeException.IsLimitOrAbortException(ex) };
                     }
 
                     throw;
@@ -318,7 +318,7 @@ namespace Scriban.Syntax
                     var index = ex.ArgumentIndex;
                     if (index >= 0 && arguments is not null && index < arguments.Count)
                     {
-                        throw new ScriptRuntimeException(arguments[index].Span, ex.Message);
+                        throw new ScriptRuntimeException(arguments[index].Span, ex.Message) { IsLimitException = ScriptRuntimeException.IsLimitOrAbortException(ex) };
                     }
 
                     throw;
@@ -427,7 +427,7 @@ namespace Scriban.Syntax
                 var index = GetParameterIndexByName(function, ex.ParamName);
                 if (index >= 0 && arguments is not null && index < arguments.Count)
                 {
-                    throw new ScriptRuntimeException(span, ex.Message);
+                    throw new ScriptRuntimeException(span, ex.Message) { IsLimitException = ScriptRuntimeException.IsLimitOrAbortException(ex) };
                 }
 
                 throw;
@@ -437,7 +437,7 @@ namespace Scriban.Syntax
                 var index = ex.ArgumentIndex;
                 if (index >= 0 && arguments is not null && index < arguments.Count)
                 {
-                    throw new ScriptRuntimeException(span, ex.Message);
+                    throw new ScriptRuntimeException(span, ex.Message) { IsLimitException = ScriptRuntimeException.IsLimitOrAbortException(ex) };
                 }
 
                 throw;

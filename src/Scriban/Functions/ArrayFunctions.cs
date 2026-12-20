@@ -471,7 +471,7 @@ namespace Scriban.Functions
             var scriptingFunction = function as IScriptCustomFunction;
             if (function is not null && scriptingFunction is null)
             {
-                throw new ArgumentException($"The parameter `{function}` is not a function. Maybe prefix it with @?", nameof(function));
+                throw new ArgumentException($"The parameter `{context.FormatErrorValue(function)}` is not a function. Maybe prefix it with @?", nameof(function));
             }
 
             var text = new StringBuilder();
@@ -507,7 +507,7 @@ namespace Scriban.Functions
         {
             if (context.LimitToString > 0 && additionalLength > 0 && (long)currentLength + additionalLength > context.LimitToString)
             {
-                throw new ScriptRuntimeException(span, $"Joined string exceeds LimitToString `{context.LimitToString}`.");
+                throw ScriptRuntimeException.CreateLimitException(span, $"Joined string exceeds LimitToString `{context.LimitToString}`.");
             }
         }
 
@@ -1077,7 +1077,7 @@ namespace Scriban.Functions
                 segments++;
                 if (recursionLimit > 0 && segments > recursionLimit)
                 {
-                    throw new ScriptRuntimeException(span, $"Sort member path exceeds ObjectRecursionLimit `{recursionLimit}`.");
+                    throw ScriptRuntimeException.CreateLimitException(span, $"Sort member path exceeds ObjectRecursionLimit `{recursionLimit}`.");
                 }
                 context.StepLoop(span, loopType);
             }
@@ -1236,7 +1236,7 @@ namespace Scriban.Functions
             var scriptingFunction = function as IScriptCustomFunction;
             if (scriptingFunction is null)
             {
-                throw new ArgumentException($"The parameter `{function}` is not a function. Maybe prefix it with @?", nameof(function));
+                throw new ArgumentException($"The parameter `{context.FormatErrorValue(function)}` is not a function. Maybe prefix it with @?", nameof(function));
             }
 
             var callerContext = context.CurrentNode;

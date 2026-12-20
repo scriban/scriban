@@ -106,7 +106,71 @@ namespace Scriban
             if (ObjectRecursionLimit != 0 && _objectCompareLevel > ObjectRecursionLimit)
             {
                 _objectCompareLevel--;
-                throw new ScriptRuntimeException(span, "Structure is too deeply nested or contains reference loops.");
+                throw ScriptRuntimeException.CreateLimitException(span, "Structure is too deeply nested or contains reference loops.");
+            }
+        }
+
+        internal const int MaxErrorValueLength = 256;
+
+        internal static string FormatErrorString(string? text)
+        {
+            if (text is null)
+            {
+                return string.Empty;
+            }
+            return text.Length <= MaxErrorValueLength ? text : text.Substring(0, MaxErrorValueLength) + "...";
+        }
+
+        /// <summary>
+        /// Safely formats an arbitrary template value for inclusion in an error message with a strict length cap
+        /// and without throwing secondary formatting or limit exceptions that would mask the original error.
+        /// </summary>
+        internal string FormatErrorValue(object? value)
+        {
+            if (value is null)
+            {
+                return string.Empty;
+            }
+
+            if (value is string str)
+            {
+                return FormatErrorString(str);
+            }
+
+            if (value is BigInteger bigInt)
+            {
+                var bits = ScriptBinaryExpression.GetBitLength(bigInt);
+                if (bits > 1024)
+                {
+                    return $"<integer ({bits} bits)>";
+                }
+            }
+
+            var previousLimit = LimitToString;
+            var previousOnLimit = OnStringLimit;
+            var previousLevel = _objectToStringLevel;
+            var previousLength = _currentToStringLength;
+            var previousFormat = _scriptObjectFormat;
+            try
+            {
+                LimitToString = MaxErrorValueLength;
+                OnStringLimit = ScriptLimitBehavior.Truncate;
+                _objectToStringLevel = 0;
+                _currentToStringLength = 0;
+                _scriptObjectFormat = default;
+                return ObjectToStringCore(value, nested: false) ?? string.Empty;
+            }
+            catch (Exception ex) when (ex is not ScriptAbortException)
+            {
+                return $"<{GetTypeName(value)}>";
+            }
+            finally
+            {
+                LimitToString = previousLimit;
+                OnStringLimit = previousOnLimit;
+                _objectToStringLevel = previousLevel;
+                _currentToStringLength = previousLength;
+                _scriptObjectFormat = previousFormat;
             }
         }
 
@@ -181,7 +245,7 @@ namespace Scriban
             {
                 _objectToStringLevel++;
                 if (ObjectRecursionLimit != 0 && _objectToStringLevel > ObjectRecursionLimit)
-                    throw new InvalidOperationException("Structure is too deeply nested or contains reference loops.");
+                    throw ScriptRuntimeException.MarkAsLimitException(new InvalidOperationException("Structure is too deeply nested or contains reference loops."));
                 var result = formatScriptObject && value is ScriptObject scriptObject
                     ? scriptObject.ToStringCore(this)
                     : ObjectToStringImpl(value, nested);
@@ -190,7 +254,7 @@ namespace Scriban
                 {
                     if (OnStringLimit == ScriptLimitBehavior.Throw)
                     {
-                        throw new ScriptRuntimeException(CurrentSpan, $"String conversion reaches LimitToString `{LimitToString}`.");
+                        throw ScriptRuntimeException.CreateLimitException(CurrentSpan, $"String conversion reaches LimitToString `{LimitToString}`.");
                     }
                     result = result.Substring(0, remaining);
                     return _objectToStringLevel == 1 ? result + "..." : result;
@@ -228,7 +292,7 @@ namespace Scriban
             {
                 if (OnStringLimit == ScriptLimitBehavior.Throw)
                 {
-                    throw new ScriptRuntimeException(CurrentSpan, $"String conversion reaches LimitToString `{LimitToString}`.");
+                    throw ScriptRuntimeException.CreateLimitException(CurrentSpan, $"String conversion reaches LimitToString `{LimitToString}`.");
                 }
                 if (remaining > 0 && text is not null) builder.Append(text, 0, (int)remaining);
                 return false;
@@ -286,6 +350,10 @@ namespace Scriban
             // If the value is formattable, use the formatter directly
             if (value is IFormattable formattable)
             {
+                if (value is BigInteger)
+                {
+                    CheckAbort();
+                }
                 var format = ReferenceEquals(value, _scriptObjectFormat.Value) ? _scriptObjectFormat.Format : null;
                 return formattable.ToString(format, this);
             }

@@ -196,7 +196,7 @@ namespace Scriban.Syntax
             {
                 result = context.Evaluate(expression, true);
             }
-            catch (ScriptRuntimeException) when (context.IgnoreExceptionsWhileRewritingScientific)
+            catch (ScriptRuntimeException ex) when (context.IgnoreExceptionsWhileRewritingScientific && !ex.ShouldBypassRenderRuntimeException)
             {
                 // ignore any exceptions during trial evaluating as we could try to evaluate
                 // variable that aren't setup

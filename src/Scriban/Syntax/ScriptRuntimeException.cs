@@ -6,6 +6,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Scriban.Helpers;
 using Scriban.Parsing;
@@ -19,6 +20,8 @@ namespace Scriban.Syntax
 #endif
     class ScriptRuntimeException : Exception
     {
+        private static readonly object LimitExceptionDataKey = new object();
+
         public ScriptRuntimeException(SourceSpan span, string message) : base(message)
         {
             Span = span;
@@ -27,6 +30,41 @@ namespace Scriban.Syntax
         public ScriptRuntimeException(SourceSpan span, string message, Exception? innerException) : base(message, innerException)
         {
             Span = span;
+        }
+
+        internal bool IsLimitException { get; set; }
+
+        internal bool ShouldBypassRenderRuntimeException => IsLimitException || this is ScriptAbortException;
+
+        internal static ScriptRuntimeException CreateLimitException(SourceSpan span, string message, Exception? innerException = null)
+        {
+            return innerException is null
+                ? new ScriptRuntimeException(span, message) { IsLimitException = true }
+                : new ScriptRuntimeException(span, message, innerException) { IsLimitException = true };
+        }
+
+        internal static T MarkAsLimitException<T>(T exception) where T : Exception
+        {
+            exception.Data[LimitExceptionDataKey] = true;
+            return exception;
+        }
+
+        internal static bool IsLimitOrAbortException(Exception exception)
+        {
+            if (exception is ScriptAbortException
+                || exception is OperationCanceledException
+                || exception is RegexMatchTimeoutException
+                || exception is InsufficientExecutionStackException)
+            {
+                return true;
+            }
+
+            if (exception is ScriptRuntimeException scriptException && scriptException.IsLimitException)
+            {
+                return true;
+            }
+
+            return exception.Data.Contains(LimitExceptionDataKey);
         }
 
         public SourceSpan Span { get; }

@@ -70,7 +70,7 @@ namespace Scriban.Syntax
             var currentLength = builder is not null ? builder.Length : (first?.Length ?? 0);
             if (context.LimitToString > 0 && (long)currentLength + text.Length > context.LimitToString)
             {
-                throw new ScriptRuntimeException(span, $"Interpolated string exceeds LimitToString `{context.LimitToString}`.");
+                throw ScriptRuntimeException.CreateLimitException(span, $"Interpolated string exceeds LimitToString `{context.LimitToString}`.");
             }
 
             if (builder is not null)

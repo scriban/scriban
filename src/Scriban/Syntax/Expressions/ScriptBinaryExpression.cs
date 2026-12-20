@@ -248,11 +248,11 @@ namespace Scriban.Syntax
                     }
                     catch (Exception ex) when(!(ex is ScriptRuntimeException))
                     {
-                        throw new ScriptRuntimeException(span, ex.Message);
+                        throw new ScriptRuntimeException(span, ex.Message) { IsLimitException = ScriptRuntimeException.IsLimitOrAbortException(ex) };
                     }
             }
 
-            throw new ScriptRuntimeException(span, $"The operator `{op.ToText()}` is not supported between `{leftValue}` and `{rightValue}`");
+            throw new ScriptRuntimeException(span, $"The operator `{op.ToText()}` is not supported between `{context.FormatErrorValue(leftValue)}` and `{context.FormatErrorValue(rightValue)}`");
         }
 
         private static object? CalculateEmpty(TemplateContext context, SourceSpan span, ScriptBinaryOperator op, SourceSpan leftSpan, object? leftValue, SourceSpan rightSpan, object? rightValue)
@@ -315,7 +315,7 @@ namespace Scriban.Syntax
                     return false;
             }
 
-            throw new ScriptRuntimeException(span, $"Operator `{op.ToText()}` is not implemented for `{(leftIsEmptyObject ? "empty" : leftValue)}` / `{(rightIsEmptyObject ? "empty" : rightValue)}`");
+            throw new ScriptRuntimeException(span, $"Operator `{op.ToText()}` is not implemented for `{(leftIsEmptyObject ? "empty" : context.FormatErrorValue(leftValue))}` / `{(rightIsEmptyObject ? "empty" : context.FormatErrorValue(rightValue))}`");
         }
 
         private static object? CalculateToString(TemplateContext context, SourceSpan span, ScriptBinaryOperator op, SourceSpan leftSpan, object? left, SourceSpan rightSpan, object? right)
@@ -328,7 +328,7 @@ namespace Scriban.Syntax
                     var rightStr = context.GetConcatenationOperand(right);
                     if (context.LimitToString > 0 && (long)leftStr.Length + rightStr.Length > context.LimitToString)
                     {
-                        throw new ScriptRuntimeException(span, $"String concatenation exceeds LimitToString `{context.LimitToString}`.");
+                        throw ScriptRuntimeException.CreateLimitException(span, $"String concatenation exceeds LimitToString `{context.LimitToString}`.");
                     }
                     return leftStr + rightStr;
                 }
@@ -361,7 +361,7 @@ namespace Scriban.Syntax
 
                     if (context.LimitToString > 0 && (long)leftText.Length * value > context.LimitToString)
                     {
-                        throw new ScriptRuntimeException(spanMultiplier, $"String multiplication exceeds LimitToString `{context.LimitToString}`.");
+                        throw ScriptRuntimeException.CreateLimitException(spanMultiplier, $"String multiplication exceeds LimitToString `{context.LimitToString}`.");
                     }
                     var builder = new StringBuilder();
                     for (int i = 0; i < value; i++)
@@ -708,7 +708,7 @@ namespace Scriban.Syntax
             {
                 return !leftValue.Equals(rightValue);
             }
-            throw new ScriptRuntimeException(span, $"Unsupported types `{leftValue}/{context.GetTypeName(leftValue)}` {op.ToText()} `{rightValue}/{context.GetTypeName(rightValue)}` for binary operation");
+            throw new ScriptRuntimeException(span, $"Unsupported types `{context.FormatErrorValue(leftValue)}/{context.GetTypeName(leftValue)}` {op.ToText()} `{context.FormatErrorValue(rightValue)}/{context.GetTypeName(rightValue)}` for binary operation");
         }
 
         private static object CalculateInt(TemplateContext context, ScriptBinaryOperator op, SourceSpan span, int left, int right)
@@ -748,7 +748,7 @@ namespace Scriban.Syntax
         /// <summary>
         /// Maximum supported shift amount
         /// </summary>
-        internal const int MaxBigIntegerShift = 1024 * 1024;
+        internal const int MaxBigIntegerShift = 64 * 1024;
         // Maximum bit length of any big integer result (a 64-bit integer shifted by MaxBigIntegerShift fits)
         internal const long MaxBigIntegerBits = MaxBigIntegerShift + 64;
 
@@ -772,7 +772,7 @@ namespace Scriban.Syntax
 
         private static void ThrowBigIntegerTooLarge(SourceSpan span, ScriptBinaryOperator op)
         {
-            throw new ScriptRuntimeException(span, $"The result of the operator `{op.ToText()}` exceeds the maximum supported integer magnitude of `{MaxBigIntegerBits}` bits.");
+            throw ScriptRuntimeException.CreateLimitException(span, $"The result of the operator `{op.ToText()}` exceeds the maximum supported integer magnitude of `{MaxBigIntegerBits}` bits.");
         }
 
         private static BigInteger CheckBigIntegerResult(SourceSpan span, ScriptBinaryOperator op, BigInteger result)
@@ -797,7 +797,7 @@ namespace Scriban.Syntax
 
         private static BigInteger ShiftLeftBigInteger(TemplateContext context, SourceSpan span, BigInteger left, BigInteger right)
         {
-            var shift = ValidateShiftAmount(span, right);
+            var shift = ValidateShiftAmount(context, span, right);
             if (shift > 0 && !left.IsZero && GetBitLength(left) + shift > MaxBigIntegerBits)
             {
                 ThrowBigIntegerTooLarge(span, ScriptBinaryOperator.ShiftLeft);
@@ -808,7 +808,7 @@ namespace Scriban.Syntax
 
         private static BigInteger ShiftRightBigInteger(TemplateContext context, SourceSpan span, BigInteger left, BigInteger right)
         {
-            var shift = ValidateShiftAmount(span, right);
+            var shift = ValidateShiftAmount(context, span, right);
             if (shift < 0 && !left.IsZero && GetBitLength(left) + (-(long)shift) > MaxBigIntegerBits)
             {
                 ThrowBigIntegerTooLarge(span, ScriptBinaryOperator.ShiftRight);
@@ -923,6 +923,7 @@ namespace Scriban.Syntax
                 case ScriptBinaryOperator.Divide:
                     return (double)left / (double)right;
                 case ScriptBinaryOperator.DivideRound:
+                    context.CheckAbort();
                     return left / right;
 
                 case ScriptBinaryOperator.ShiftLeft:
@@ -946,6 +947,7 @@ namespace Scriban.Syntax
                     return left & right;
 
                 case ScriptBinaryOperator.Modulus:
+                    context.CheckAbort();
                     return left % right;
                 case ScriptBinaryOperator.CompareEqual:
                     return left == right;
@@ -982,21 +984,21 @@ namespace Scriban.Syntax
 
             if (rangeSize > context.LoopLimit)
             {
-                throw new ScriptRuntimeException(span, $"Range expression exceeds LoopLimit `{context.LoopLimit}`.");
+                throw ScriptRuntimeException.CreateLimitException(span, $"Range expression exceeds LoopLimit `{context.LoopLimit}`.");
             }
         }
 
-        private static int ValidateShiftAmount(SourceSpan span, BigInteger shift)
+        private static int ValidateShiftAmount(TemplateContext context, SourceSpan span, BigInteger shift)
         {
             if (shift > int.MaxValue || shift < int.MinValue)
             {
-                throw new ScriptRuntimeException(span, $"Shift amount `{shift}` exceeds maximum supported magnitude `{MaxBigIntegerShift}`.");
+                throw ScriptRuntimeException.CreateLimitException(span, $"Shift amount `{context.FormatErrorValue(shift)}` exceeds maximum supported magnitude `{MaxBigIntegerShift}`.");
             }
 
             var shiftAmount = (int)shift;
             if (Math.Abs((long)shiftAmount) > MaxBigIntegerShift)
             {
-                throw new ScriptRuntimeException(span, $"Shift amount `{shift}` exceeds maximum supported magnitude `{MaxBigIntegerShift}`.");
+                throw ScriptRuntimeException.CreateLimitException(span, $"Shift amount `{context.FormatErrorValue(shift)}` exceeds maximum supported magnitude `{MaxBigIntegerShift}`.");
             }
 
             return shiftAmount;

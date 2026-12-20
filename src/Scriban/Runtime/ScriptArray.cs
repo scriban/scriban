@@ -609,7 +609,7 @@ namespace Scriban.Runtime
                     var resultLength = (long)intModifier * array.Count;
                     if (resultLength > int.MaxValue)
                     {
-                        throw new ScriptRuntimeException(span, "Array multiplication result length exceeds the maximum supported array length.");
+                        throw ScriptRuntimeException.CreateLimitException(span, "Array multiplication result length exceeds the maximum supported array length.");
                     }
 
                     using var loopScope = context.EnterLoopScope();

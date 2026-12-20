@@ -1555,7 +1555,7 @@ namespace Scriban.Functions
 
             if (context.LimitToString > 0 && width > context.LimitToString)
             {
-                throw new ArgumentOutOfRangeException(nameof(width), $"Padding width `{width}` exceeds the configured LimitToString `{context.LimitToString}`.");
+                throw ScriptRuntimeException.MarkAsLimitException(new ArgumentOutOfRangeException(nameof(width), $"Padding width `{width}` exceeds the configured LimitToString `{context.LimitToString}`."));
             }
         }
 
@@ -1570,7 +1570,7 @@ namespace Scriban.Functions
         {
             if (limitToString > 0 && length > limitToString)
             {
-                throw new InvalidOperationException($"The resulting string length exceeds the configured LimitToString `{limitToString}`.");
+                throw ScriptRuntimeException.MarkAsLimitException(new InvalidOperationException($"The resulting string length exceeds the configured LimitToString `{limitToString}`."));
             }
         }
 
@@ -1711,7 +1711,7 @@ namespace Scriban.Functions
         {
             (Value: null, Throw: _) => defaultValue,
             (Value: _, Throw: _) when Enum.TryParse<StringComparison>(stringComparison, out var value) => value,
-            (Value: _, Throw: true) => throw new ArgumentException($"'{stringComparison}' is not a valid {nameof(stringComparison)}", nameof(stringComparison)),
+            (Value: _, Throw: true) => throw new ArgumentException($"'{TemplateContext.FormatErrorString(stringComparison)}' is not a valid {nameof(stringComparison)}", nameof(stringComparison)),
             (Value: _, Throw: false) => defaultValue
         };
     }

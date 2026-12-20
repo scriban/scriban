@@ -163,7 +163,8 @@ namespace Scriban.Syntax
                         {
                             if (!accessor.TrySetItem(context, indexExpression.Span, targetObject, itemIndex, valueToSet))
                         {
-                            throw new ScriptRuntimeException(indexExpression.Span, $"Cannot set a value for the readonly member `{itemIndex}` in the indexer: {target}['{itemIndex}']");
+                            var formattedIndex = context.FormatErrorValue(itemIndex);
+                            throw new ScriptRuntimeException(indexExpression.Span, $"Cannot set a value for the readonly member `{formattedIndex}` in the indexer: {target}['{formattedIndex}']");
 
                         }
                     }
@@ -184,7 +185,8 @@ namespace Scriban.Syntax
                     {
                         if (!accessor.TrySetValue(context, indexExpression.Span, targetObject, indexAsString, valueToSet))
                         {
-                            throw new ScriptRuntimeException(indexExpression.Span, $"Cannot set a value for the readonly member `{indexAsString}` in the indexer: {target}['{indexAsString}']"); // unit test: 130-indexer-accessor-error3.txt
+                            var formattedIndex = context.FormatErrorValue(indexAsString);
+                            throw new ScriptRuntimeException(indexExpression.Span, $"Cannot set a value for the readonly member `{formattedIndex}` in the indexer: {target}['{formattedIndex}']"); // unit test: 130-indexer-accessor-error3.txt
                         }
                     }
                     else

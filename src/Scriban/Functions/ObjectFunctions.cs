@@ -103,6 +103,10 @@ namespace Scriban.Functions
                     var result = page.Body.Statements.Count == 1 ? context.Evaluate(page.Body.Statements[0]) : context.Evaluate(page);
                     return result;
                 }
+                catch (Exception ex) when (ScriptRuntimeException.IsLimitOrAbortException(ex))
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     throw new ArgumentException(ex.Message, nameof(value));
@@ -168,6 +172,10 @@ namespace Scriban.Functions
                     }
                     return context.ToRawText(output.ToString());
                 }
+                catch (Exception ex) when (ScriptRuntimeException.IsLimitOrAbortException(ex))
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     throw new ArgumentException(ex.Message, nameof(value));
@@ -213,9 +221,10 @@ namespace Scriban.Functions
             format = format ?? string.Empty;
             if (!(value is IFormattable formattable))
             {
-                throw new ScriptRuntimeException(span, $"Unexpected `{context.ObjectToString(value)}`. Must be a formattable object");
+                throw new ScriptRuntimeException(span, $"Unexpected `{context.FormatErrorValue(value)}`. Must be a formattable object");
             }
 
+            context.CheckAbort();
             StringFunctions.VerifyFormatPrecision(context, format);
             var formatCulture = culture is not null ? MathFunctions.GetFormatCulture(culture) : null;
             return value is ScriptObject scriptObject
@@ -626,13 +635,13 @@ namespace Scriban.Functions
                 }
                 catch (InsufficientExecutionStackException)
                 {
-                    throw new InvalidOperationException("Structure is too deeply nested or contains reference loops.");
+                    throw ScriptRuntimeException.MarkAsLimitException(new InvalidOperationException("Structure is too deeply nested or contains reference loops."));
                 }
 
                 depth++;
                 if (context.ObjectRecursionLimit != 0 && depth > context.ObjectRecursionLimit)
                 {
-                    throw new InvalidOperationException("Structure is too deeply nested or contains reference loops.");
+                    throw ScriptRuntimeException.MarkAsLimitException(new InvalidOperationException("Structure is too deeply nested or contains reference loops."));
                 }
 
                 var type = value?.GetType() ?? typeof(object);
@@ -644,7 +653,7 @@ namespace Scriban.Functions
                     addedToPath = path.Add(value);
                     if (!addedToPath)
                     {
-                        throw new InvalidOperationException("Structure is too deeply nested or contains reference loops.");
+                        throw ScriptRuntimeException.MarkAsLimitException(new InvalidOperationException("Structure is too deeply nested or contains reference loops."));
                     }
                 }
 

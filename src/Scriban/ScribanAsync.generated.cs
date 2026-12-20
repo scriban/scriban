@@ -242,12 +242,12 @@ namespace Scriban
             }
             catch (Exception ex) when (!(ex is ScriptRuntimeException))
             {
-                throw new ScriptRuntimeException(callerSpan, $"Unexpected exception while creating template from path `{templatePath}`", ex);
+                throw new ScriptRuntimeException(callerSpan, $"Unexpected exception while creating template from path `{FormatErrorValue(templatePath)}`", ex);
             }
 
             if (templateText is null)
             {
-                throw new ScriptRuntimeException(callerSpan, $"The result of including `{templatePath}` cannot be null");
+                throw new ScriptRuntimeException(callerSpan, $"The result of including `{FormatErrorValue(templatePath)}` cannot be null");
             }
 
             var template = Template.Parse(templateText, templatePath, TemplateLoaderParserOptions, TemplateLoaderLexerOptions);
@@ -284,14 +284,15 @@ namespace Scriban
                 _isFunctionCallDisabled = aliasReturnedFunction;
                 return await scriptNode.EvaluateAsync(this).ConfigureAwait(false);
             }
-            catch (ScriptRuntimeException ex) when (this.RenderRuntimeException is not null)
+            catch (ScriptRuntimeException ex) when (this.RenderRuntimeException is not null && !ex.ShouldBypassRenderRuntimeException)
             {
                 return this.RenderRuntimeException(ex);
             }
             catch (Exception ex) when (!(ex is ScriptRuntimeException))
             {
-                var toThrow = new ScriptRuntimeException(scriptNode.Span, ex.Message, ex);
-                if (RenderRuntimeException is not null)
+                var isLimit = ScriptRuntimeException.IsLimitOrAbortException(ex);
+                var toThrow = new ScriptRuntimeException(scriptNode.Span, ex.Message, ex) { IsLimitException = isLimit };
+                if (RenderRuntimeException is not null && !isLimit)
                 {
                     return RenderRuntimeException(toThrow);
                 }
@@ -859,7 +860,7 @@ namespace Scriban.Syntax
             {
                 result = await context.EvaluateAsync(expression, true).ConfigureAwait(false);
             }
-            catch (ScriptRuntimeException) when (context.IgnoreExceptionsWhileRewritingScientific)
+            catch (ScriptRuntimeException ex) when (context.IgnoreExceptionsWhileRewritingScientific && !ex.ShouldBypassRenderRuntimeException)
             {
                 // ignore any exceptions during trial evaluating as we could try to evaluate
                 // variable that aren't setup
@@ -1483,13 +1484,13 @@ namespace Scriban.Syntax
                 }
                 else
                 {
-                    throw new ScriptRuntimeException(callerSpan, $"Invalid target function `{functionObject}` ({context.GetTypeName(functionObject)})");
+                    throw new ScriptRuntimeException(callerSpan, $"Invalid target function `{context.FormatErrorValue(functionObject)}` ({context.GetTypeName(functionObject)})");
                 }
             }
 
             if (function.ParameterCount >= MaximumParameterCount)
             {
-                throw new ScriptRuntimeException(callerSpan, $"Out of range number of parameters {function.ParameterCount} for target function `{functionObject}`. The maximum number of parameters for a function is: {MaximumParameterCount}.");
+                throw new ScriptRuntimeException(callerSpan, $"Out of range number of parameters {function.ParameterCount} for target function `{context.FormatErrorValue(functionObject)}`. The maximum number of parameters for a function is: {MaximumParameterCount}.");
             }
 
             // Generates an error only if the context is configured for it
@@ -1593,7 +1594,10 @@ namespace Scriban.Syntax
                     var index = GetParameterIndexByName(function, ex.ParamName);
                     if (index >= 0 && arguments is not null && index < arguments.Count)
                     {
-                        throw new ScriptRuntimeException(arguments[index].Span, ex.Message);
+                        throw new ScriptRuntimeException(arguments[index].Span, ex.Message)
+                        {
+                            IsLimitException = ScriptRuntimeException.IsLimitOrAbortException(ex)
+                        };
                     }
 
                     throw;
@@ -1603,7 +1607,10 @@ namespace Scriban.Syntax
                     var index = ex.ArgumentIndex;
                     if (index >= 0 && arguments is not null && index < arguments.Count)
                     {
-                        throw new ScriptRuntimeException(arguments[index].Span, ex.Message);
+                        throw new ScriptRuntimeException(arguments[index].Span, ex.Message)
+                        {
+                            IsLimitException = ScriptRuntimeException.IsLimitOrAbortException(ex)
+                        };
                     }
 
                     throw;
@@ -1712,7 +1719,10 @@ namespace Scriban.Syntax
                 var index = GetParameterIndexByName(function, ex.ParamName);
                 if (index >= 0 && arguments is not null && index < arguments.Count)
                 {
-                    throw new ScriptRuntimeException(span, ex.Message);
+                    throw new ScriptRuntimeException(span, ex.Message)
+                    {
+                        IsLimitException = ScriptRuntimeException.IsLimitOrAbortException(ex)
+                    };
                 }
 
                 throw;
@@ -1722,7 +1732,10 @@ namespace Scriban.Syntax
                 var index = ex.ArgumentIndex;
                 if (index >= 0 && arguments is not null && index < arguments.Count)
                 {
-                    throw new ScriptRuntimeException(span, ex.Message);
+                    throw new ScriptRuntimeException(span, ex.Message)
+                    {
+                        IsLimitException = ScriptRuntimeException.IsLimitOrAbortException(ex)
+                    };
                 }
 
                 throw;
@@ -1993,7 +2006,8 @@ namespace Scriban.Syntax
                     {
                         if (!accessor.TrySetItem(context, indexExpression.Span, targetObject, itemIndex, valueToSet))
                         {
-                            throw new ScriptRuntimeException(indexExpression.Span, $"Cannot set a value for the readonly member `{itemIndex}` in the indexer: {target}['{itemIndex}']");
+                            var formattedIndex = context.FormatErrorValue(itemIndex);
+                            throw new ScriptRuntimeException(indexExpression.Span, $"Cannot set a value for the readonly member `{formattedIndex}` in the indexer: {target}['{formattedIndex}']");
                         }
                     }
                     else
@@ -2012,7 +2026,8 @@ namespace Scriban.Syntax
                     {
                         if (!accessor.TrySetValue(context, indexExpression.Span, targetObject, indexAsString, valueToSet))
                         {
-                            throw new ScriptRuntimeException(indexExpression.Span, $"Cannot set a value for the readonly member `{indexAsString}` in the indexer: {target}['{indexAsString}']"); // unit test: 130-indexer-accessor-error3.txt
+                            var formattedIndex = context.FormatErrorValue(indexAsString);
+                            throw new ScriptRuntimeException(indexExpression.Span, $"Cannot set a value for the readonly member `{formattedIndex}` in the indexer: {target}['{formattedIndex}']"); // unit test: 130-indexer-accessor-error3.txt
                         }
                     }
                     else

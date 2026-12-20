@@ -15,6 +15,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using Scriban.Functions;
 using Scriban.Parsing;
+using Scriban.Syntax;
 
 namespace Scriban.Runtime
 {
@@ -397,62 +398,157 @@ namespace Scriban.Runtime
         [ThreadStatic]
         private static HashSet<ScriptObject>? _activeToString;
 
+        [ThreadStatic]
+        private static int _standaloneToStringLimit;
+
+        [ThreadStatic]
+        private static int _standaloneToStringDepth;
+
         internal string ToStringCore(IFormatProvider? formatProvider)
+        {
+            var active = _activeToString ??= new HashSet<ScriptObject>(ScriptObjectCloneContext.ObjectReferenceEqualityComparer.Default);
+            var context = formatProvider as TemplateContext;
+            if (context is not null)
+            {
+                RuntimeHelpers.EnsureSufficientExecutionStack();
+                if (!active.Add(this))
+                {
+                    throw ScriptRuntimeException.MarkAsLimitException(new InvalidOperationException("Structure is too deeply nested or contains reference loops."));
+                }
+
+                try
+                {
+                    var result = new StringBuilder();
+                    if (!context.TryAppendToString(result, "{")) return result.ToString();
+                    bool isFirst = true;
+                    foreach (var item in this)
+                    {
+                        context.CheckAbort();
+                        if (!isFirst)
+                        {
+                            if (!context.TryAppendToString(result, ", ")) return result.ToString();
+                        }
+                        if (IsSimpleKey(item.Key))
+                        {
+                            if (!context.TryAppendToString(result, item.Key)) return result.ToString();
+                        }
+                        else
+                        {
+                            if (!context.TryAppendToString(result, context.ObjectToStringNested(item.Key, result.Length))) return result.ToString();
+                        }
+                        if (!context.TryAppendToString(result, ": ")) return result.ToString();
+                        if (!context.TryAppendToString(result, context.ObjectToStringNested(item.Value, result.Length))) return result.ToString();
+                        isFirst = false;
+                    }
+                    context.TryAppendToString(result, "}");
+                    return result.ToString();
+                }
+                finally
+                {
+                    active.Remove(this);
+                }
+            }
+
+            // Standalone ToString (without TemplateContext): enforce DefaultLimitToString across the whole
+            // object graph so shared-reference DAGs cannot expand exponentially and exhaust memory.
+            var isTopLevel = _standaloneToStringDepth == 0;
+            var limit = isTopLevel ? TemplateContext.DefaultLimitToString : _standaloneToStringLimit;
+            var standaloneResult = new StringBuilder();
+            _standaloneToStringDepth++;
+            bool completed;
+            try
+            {
+                completed = AppendStandalone(standaloneResult, formatProvider, active, limit);
+            }
+            finally
+            {
+                _standaloneToStringDepth--;
+            }
+            if (!completed && isTopLevel)
+            {
+                standaloneResult.Append("...");
+            }
+            return standaloneResult.ToString();
+        }
+
+        private bool AppendStandalone(StringBuilder result, IFormatProvider? formatProvider, HashSet<ScriptObject> active, int limit)
         {
             RuntimeHelpers.EnsureSufficientExecutionStack();
 
-            var active = _activeToString ??= new HashSet<ScriptObject>(ScriptObjectCloneContext.ObjectReferenceEqualityComparer.Default);
             if (!active.Add(this))
             {
-                throw new InvalidOperationException("Structure is too deeply nested or contains reference loops.");
+                throw ScriptRuntimeException.MarkAsLimitException(new InvalidOperationException("Structure is too deeply nested or contains reference loops."));
             }
 
             try
             {
-                var context = formatProvider as TemplateContext;
-                var result = new StringBuilder();
-                if (!Append("{")) return result.ToString();
+                if (!Append("{")) return false;
                 bool isFirst = true;
                 foreach (var item in this)
                 {
-                    context?.CheckAbort();
                     if (!isFirst)
                     {
-                        if (!Append(", ")) return result.ToString();
+                        if (!Append(", ")) return false;
                     }
                     if (IsSimpleKey(item.Key))
                     {
-                        if (!Append(item.Key)) return result.ToString();
+                        if (!Append(item.Key)) return false;
                     }
                     else
                     {
-                        if (!Append(context is not null ? context.ObjectToStringNested(item.Key, result.Length) : $"\"{StringFunctions.Escape(item.Key)}\"")) return result.ToString();
+                        var remainingForKey = Math.Max(0, limit - result.Length);
+                        var keyToEscape = item.Key.Length > remainingForKey ? item.Key.Substring(0, remainingForKey) : item.Key;
+                        if (!Append($"\"{StringFunctions.Escape(keyToEscape)}\"")) return false;
                     }
-                    if (!Append(": ")) return result.ToString();
-                    if (context is not null)
+                    if (!Append(": ")) return false;
+
+                    var value = item.Value;
+                    if (value is ScriptObject childObject && childObject.GetType() == typeof(ScriptObject))
                     {
-                        if (!Append(context.ObjectToStringNested(item.Value, result.Length))) return result.ToString();
+                        if (!childObject.AppendStandalone(result, formatProvider, active, limit)) return false;
+                    }
+                    else if (value is string text)
+                    {
+                        if (!Append(text)) return false;
+                    }
+                    else if (value is IFormattable formattable)
+                    {
+                        var previousLimit = _standaloneToStringLimit;
+                        _standaloneToStringLimit = Math.Max(0, limit - result.Length);
+                        string? formatted;
+                        try
+                        {
+                            formatted = formattable.ToString(null, formatProvider);
+                        }
+                        finally
+                        {
+                            _standaloneToStringLimit = previousLimit;
+                        }
+                        if (!Append(formatted)) return false;
                     }
                     else
                     {
-                        var value = item.Value;
-                        if (value is IFormattable formattable)
-                        {
-                            Append(formattable.ToString(null, formatProvider));
-                        }
-                        else
-                        {
-                            Append(value?.ToString());
-                        }
+                        if (!Append(value?.ToString())) return false;
                     }
                     isFirst = false;
                 }
-                Append("}");
-                return result.ToString();
+                return Append("}");
 
                 bool Append(string? text)
                 {
-                    if (context is not null) return context.TryAppendToString(result, text);
+                    if (text is null || text.Length == 0)
+                    {
+                        return result.Length < limit;
+                    }
+                    var remaining = (long)limit - result.Length;
+                    if (text.Length >= remaining)
+                    {
+                        if (remaining > 0)
+                        {
+                            result.Append(text, 0, (int)remaining);
+                        }
+                        return false;
+                    }
                     result.Append(text);
                     return true;
                 }

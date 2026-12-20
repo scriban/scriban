@@ -98,7 +98,7 @@ namespace Scriban.Runtime
             var maxDepth = GetMaxDepth(context);
             if (maxDepth > 0 && depth > maxDepth)
             {
-                throw new ScriptRuntimeException(span, $"Exceeding maximum range depth limit `{maxDepth}`.");
+                throw ScriptRuntimeException.CreateLimitException(span, $"Exceeding maximum range depth limit `{maxDepth}`.");
             }
         }
 
@@ -110,7 +110,7 @@ namespace Scriban.Runtime
             }
             catch (InsufficientExecutionStackException)
             {
-                throw new ScriptRuntimeException(span, "Exceeding range enumeration depth limit, near to stack overflow.");
+                throw ScriptRuntimeException.CreateLimitException(span, "Exceeding range enumeration depth limit, near to stack overflow.");
             }
 
             // Nested pipelines can enumerate a range owned by a different context.

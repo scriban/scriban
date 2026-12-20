@@ -118,7 +118,7 @@ namespace Scriban.Parsing
         private static readonly char[] ExponentChars = { 'e', 'E' };
 
         // Maximum decimal digits of a positive integer whose magnitude can fit in MaxBigIntegerBits:
-        // floor(MaxBigIntegerBits / log2(10)) + 1 (10^315672 fits in 1,048,640 bits; 10^315673 requires 1,048,644 bits).
+        // floor(MaxBigIntegerBits / log2(10)) + 1 (10^19747 fits in 65,600 bits; 10^19748 requires 65,602 bits).
         private const long MaxBigIntegerDecimalDigits = (long)(ScriptBinaryExpression.MaxBigIntegerBits / 3.3219280948873623) + 1;
         private const long MaxBigIntegerHexDigits = ScriptBinaryExpression.MaxBigIntegerBits / 4;
 

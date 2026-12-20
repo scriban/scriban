@@ -6,6 +6,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using System.Reflection;
@@ -88,7 +89,7 @@ namespace Scriban.Functions
             }
 
             // otherwise we don't have a number, throw an exception just in case
-            throw new ScriptRuntimeException(span, $"The value `{value}` is not a number");
+            throw new ScriptRuntimeException(span, $"The value `{context.FormatErrorValue(value)}` is not a number");
         }
 
         /// <summary>
@@ -171,17 +172,83 @@ namespace Scriban.Functions
 
         // A new CultureInfo rebuilds its NumberFormatInfo on first use, which costs far more than formatting a number,
         // so keep one read-only instance per culture name (same data and user overrides as new CultureInfo(name)).
-        // Culture names come from templates: the cache is bounded so that untrusted names cannot grow it indefinitely.
+        // Validate culture names against installed/known cultures before touching CultureInfo so untrusted templates
+        // cannot grow .NET's process-wide CultureData cache with synthetic BCP-47 private-use tags.
         private const int MaxFormatCultures = 128;
         private static readonly ConcurrentDictionary<string, CultureInfo> _formatCultures = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Lazy<HashSet<string>> _knownCultureNames = new(CreateKnownCultureNames);
+
+        private static HashSet<string> CreateKnownCultureNames()
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { string.Empty };
+            var cultures = CultureInfo.GetCultures(CultureTypes.AllCultures);
+            foreach (var ci in cultures)
+            {
+                var name = ci.Name;
+                if (string.IsNullOrEmpty(name))
+                {
+                    continue;
+                }
+
+                names.Add(name);
+
+                // Also allow legacy <lang>-<region> aliases for installed <lang>-<Script>-<region> cultures
+                // (e.g. zh-CN for zh-Hans-CN, zh-TW for zh-Hant-TW, sr-RS for sr-Cyrl-RS).
+                var firstDash = name.IndexOf('-');
+                if (firstDash > 0)
+                {
+                    var secondDash = name.IndexOf('-', firstDash + 1);
+                    if (secondDash > firstDash + 1 && name.IndexOf('-', secondDash + 1) < 0 && secondDash - firstDash - 1 == 4)
+                    {
+                        names.Add(string.Concat(name.Substring(0, firstDash), "-", name.Substring(secondDash + 1)));
+                    }
+                }
+            }
+
+            // Well-known legacy aliases not enumerated directly by CultureInfo.GetCultures when non-invariant globalization is active.
+            if (names.Count > 1)
+            {
+                names.Add("zh-CHS");
+                names.Add("zh-CHT");
+                names.Add("no");
+            }
+
+            return names;
+        }
+
+        private static void ValidateKnownCulture(string culture)
+        {
+            if (!_knownCultureNames.Value.Contains(culture))
+            {
+                var displayCulture = TemplateContext.FormatErrorString(culture);
+                throw new CultureNotFoundException(nameof(culture), displayCulture, $"Culture `{displayCulture}` is not supported.");
+            }
+        }
+
+        internal static CultureInfo GetCultureInfo(string culture)
+        {
+            if (culture.Length == 0)
+            {
+                return CultureInfo.InvariantCulture;
+            }
+
+            ValidateKnownCulture(culture);
+            return CultureInfo.GetCultureInfo(culture);
+        }
 
         internal static CultureInfo GetFormatCulture(string culture)
         {
+            if (culture.Length == 0)
+            {
+                return CultureInfo.InvariantCulture;
+            }
+
             if (_formatCultures.TryGetValue(culture, out var cultureInfo))
             {
                 return cultureInfo;
             }
 
+            ValidateKnownCulture(culture);
             cultureInfo = CultureInfo.ReadOnly(new CultureInfo(culture));
             return _formatCultures.Count < MaxFormatCultures ? _formatCultures.GetOrAdd(culture, cultureInfo) : cultureInfo;
         }
@@ -213,8 +280,9 @@ namespace Scriban.Functions
             var formattable = value as IFormattable;
             if (!IsNumber(value) || formattable is null)
             {
-                throw new ScriptRuntimeException(span, $"Unexpected `{context.ObjectToString(value)}`. Must be a formattable number");
+                throw new ScriptRuntimeException(span, $"Unexpected `{context.FormatErrorValue(value)}`. Must be a formattable number");
             }
+            context.CheckAbort();
             StringFunctions.VerifyFormatPrecision(context, format);
             return formattable.ToString(format, culture is not null ? GetFormatCulture(culture) : context.CurrentCulture);
         }

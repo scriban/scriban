@@ -133,6 +133,8 @@ namespace Scriban
         {
         }
 
+        internal const int DefaultLimitToString = 1024 * 1024;
+
         /// <summary>
         /// Initializes a new instance of the <see cref="TemplateContext" /> class.
         /// </summary>
@@ -151,7 +153,7 @@ namespace Scriban
             IndentOnEmptyLines = true;
             LoopLimit = 1000;
             RecursiveLimit = 100;
-            LimitToString = 1048576;
+            LimitToString = DefaultLimitToString;
             ObjectRecursionLimit = 20;
             MemberRenamer = StandardMemberRenamer.Default;
 
@@ -413,9 +415,12 @@ namespace Scriban
         public TryGetVariableDelegate? TryGetVariable { get; set; }
 
         /// <summary>
-        /// Gets ot sets a callback function which formats a <see cref="ScriptRuntimeException"/> to a string.
-        /// The result from the delegate call will be rendered into the output where the exception occoured.
-        /// You can assign <see cref="TemplateContext.RenderRuntimeExceptionDefault"/> to this property to easy get default exception rendering behavior.
+        /// Gets or sets a callback function which formats a <see cref="ScriptRuntimeException"/> to a string.
+        /// The result from the delegate call will be rendered into the output where the exception occurred.
+        /// Cancellation (<see cref="ScriptAbortException"/>) and resource-limit exceptions (such as <see cref="RecursiveLimit"/>,
+        /// <see cref="LoopLimit"/>, <see cref="LimitToString"/>, <see cref="OutputLimit"/>, <see cref="ObjectRecursionLimit"/>,
+        /// <see cref="RegexTimeOut"/>, and stack-exhaustion guards) bypass this callback and are always propagated.
+        /// You can assign <see cref="TemplateContext.RenderRuntimeExceptionDefault"/> to this property to easily get default exception rendering behavior.
         /// </summary>
         public RenderRuntimeExceptionDelegate? RenderRuntimeException { get; set; }
 
@@ -866,7 +871,7 @@ namespace Scriban
             var remaining = outputLimit - _currentOutputLength;
             if (requestedCount > remaining && OnOutputLimit == ScriptLimitBehavior.Throw)
             {
-                throw new ScriptRuntimeException(CurrentSpan, $"Rendered output exceeds OutputLimit `{outputLimit}`.");
+                throw ScriptRuntimeException.CreateLimitException(CurrentSpan, $"Rendered output exceeds OutputLimit `{outputLimit}`.");
             }
             if (remaining <= 0)
             {
@@ -1020,14 +1025,15 @@ namespace Scriban
                 _isFunctionCallDisabled = aliasReturnedFunction;
                 return scriptNode.Evaluate(this);
             }
-            catch (ScriptRuntimeException ex) when (this.RenderRuntimeException is not null)
+            catch (ScriptRuntimeException ex) when (this.RenderRuntimeException is not null && !ex.ShouldBypassRenderRuntimeException)
             {
                 return this.RenderRuntimeException(ex);
             }
             catch (Exception ex) when (!(ex is ScriptRuntimeException))
             {
-                var toThrow = new ScriptRuntimeException(scriptNode.Span, ex.Message, ex);
-                if (RenderRuntimeException is not null)
+                var isLimit = ScriptRuntimeException.IsLimitOrAbortException(ex);
+                var toThrow = new ScriptRuntimeException(scriptNode.Span, ex.Message, ex) { IsLimitException = isLimit };
+                if (RenderRuntimeException is not null && !isLimit)
                 {
                     return RenderRuntimeException(toThrow);
                 }
@@ -1279,12 +1285,12 @@ namespace Scriban
             }
             catch (InsufficientExecutionStackException)
             {
-                throw new ScriptRuntimeException(span, $"Exceeding recursive depth limit, near to stack overflow");
+                throw ScriptRuntimeException.CreateLimitException(span, $"Exceeding recursive depth limit, near to stack overflow");
             }
 
             if (RecursiveLimit != 0 && _callDepth >= RecursiveLimit)
             {
-                throw new ScriptRuntimeException(span, $"Exceeding number of recursive depth limit `{RecursiveLimit}` for node: `{node}`"); // unit test: 305-func-error2.txt
+                throw ScriptRuntimeException.CreateLimitException(span, $"Exceeding number of recursive depth limit `{RecursiveLimit}` for node: `{node}`"); // unit test: 305-func-error2.txt
             }
             _callDepth++;
         }
@@ -1415,7 +1421,7 @@ namespace Scriban
 
             if (loopLimit != 0 && _loopStep > loopLimit)
             {
-                throw new ScriptRuntimeException(span, $"Exceeding number of iteration limit `{loopLimit}` for internal iteration.");
+                throw ScriptRuntimeException.CreateLimitException(span, $"Exceeding number of iteration limit `{loopLimit}` for internal iteration.");
             }
         }
 
@@ -1445,7 +1451,7 @@ namespace Scriban
             if (loopLimit != 0 && _loopStep > loopLimit)
             {
                 var currentLoopStatement = _loops.Peek();
-                throw new ScriptRuntimeException(currentLoopStatement.Span, $"Exceeding number of iteration limit `{loopLimit}` for loop statement."); // unit test: 215-for-statement-error1.txt
+                throw ScriptRuntimeException.CreateLimitException(currentLoopStatement.Span, $"Exceeding number of iteration limit `{loopLimit}` for loop statement."); // unit test: 215-for-statement-error1.txt
             }
             return OnStepLoop(loop);
         }
@@ -1631,7 +1637,7 @@ namespace Scriban
             var callerSpan = callerContext?.Span ?? CurrentSpan;
             if (TemplateLoader is null)
             {
-                throw new ScriptRuntimeException(callerSpan, $"Unable to include <{templateName}>. No TemplateLoader registered in TemplateContext.TemplateLoader");
+                throw new ScriptRuntimeException(callerSpan, $"Unable to include <{FormatErrorValue(templateName)}>. No TemplateLoader registered in TemplateContext.TemplateLoader");
             }
 
             var templateLoader = TemplateLoader;
@@ -1644,12 +1650,12 @@ namespace Scriban
             }
             catch (Exception ex) when (!(ex is ScriptRuntimeException))
             {
-                throw new ScriptRuntimeException(callerSpan, $"Unexpected exception while getting the path for the include name `{templateName}`", ex);
+                throw new ScriptRuntimeException(callerSpan, $"Unexpected exception while getting the path for the include name `{FormatErrorValue(templateName)}`", ex);
             }
             // If template path is empty (probably because template doesn't exist), throw an exception
             if (templatePath is null)
             {
-                throw new ScriptRuntimeException(callerSpan, $"Include template path is null for `{templateName}");
+                throw new ScriptRuntimeException(callerSpan, $"Include template path is null for `{FormatErrorValue(templateName)}");
             }
 
             return templatePath;
@@ -1676,12 +1682,12 @@ namespace Scriban
             }
             catch (Exception ex) when (!(ex is ScriptRuntimeException))
             {
-                throw new ScriptRuntimeException(callerSpan, $"Unexpected exception while creating template from path `{templatePath}`", ex);
+                throw new ScriptRuntimeException(callerSpan, $"Unexpected exception while creating template from path `{FormatErrorValue(templatePath)}`", ex);
             }
 
             if (templateText is null)
             {
-                throw new ScriptRuntimeException(callerSpan, $"The result of including `{templatePath}` cannot be null");
+                throw new ScriptRuntimeException(callerSpan, $"The result of including `{FormatErrorValue(templatePath)}` cannot be null");
             }
 
             var template = Template.Parse(templateText, templatePath, TemplateLoaderParserOptions, TemplateLoaderLexerOptions);

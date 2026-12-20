@@ -874,8 +874,8 @@ public class TestResourceGuards
 
     [TestCase("{{ 1e999999999 }}", false)]
     [TestCase("{{ 1e1000000 }}", false)]
-    [TestCase("{{ 1e315673 }}", false)]
-    [TestCase("{{ 2e315672 }}", false)]
+    [TestCase("{{ 1e19748 }}", false)]
+    [TestCase("{{ 4e19747 }}", false)]
     [TestCase("{{ 1e999999999 }}", true)]
     [TestCase("{{ 1e1000000 }}", true)]
     public void OversizedDecimalExponentLiteralsProduceParserError(string input, bool isLiquid)
@@ -894,12 +894,12 @@ public class TestResourceGuards
     {
         var inputs = new[]
         {
-            "{{ 1" + new string('0', 315673) + " }}",
-            "{{ 0x1" + new string('0', 262160) + " }}",
-            "{{ 0x" + new string('f', 262161) + " }}",
-            "{{ 0b1" + new string('0', 1048640) + " }}",
-            "{{ 0b" + new string('1', 1048641) + " }}",
-            "{{ 0b1." + new string('1', 1048640) + " }}",
+            "{{ 1" + new string('0', 19748) + " }}",
+            "{{ 0x1" + new string('0', 16400) + " }}",
+            "{{ 0x" + new string('f', 16401) + " }}",
+            "{{ 0b1" + new string('0', 65600) + " }}",
+            "{{ 0b" + new string('1', 65601) + " }}",
+            "{{ 0b1." + new string('1', 65600) + " }}",
         };
 
         foreach (var input in inputs)
@@ -959,7 +959,7 @@ public class TestResourceGuards
     [Test]
     public void LargestPositiveHexIntegerParsesExactly()
     {
-        const int maxBits = 1048640;
+        const int maxBits = 65600;
         // The leading zero keeps BigInteger's signed hex representation positive.
         var input = "0x0" + new string('f', maxBits / 4);
         var template = Template.Parse(input, lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
@@ -978,14 +978,14 @@ public class TestResourceGuards
     [Test]
     public void LargeValidBinaryLiteralParsesInLinearTime()
     {
-        var input = "0b1" + new string('0', 100000);
+        var input = "0b1" + new string('0', 65536);
         var sw = Stopwatch.StartNew();
         var template = Template.Parse(input, lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
         sw.Stop();
 
         Assert.False(template.HasErrors, template.Messages.ToString());
         Assert.Less(sw.ElapsedMilliseconds, 1000);
-        Assert.AreEqual(BigInteger.One << 100000, template.Evaluate(new TemplateContext()));
+        Assert.AreEqual(BigInteger.One << 65536, template.Evaluate(new TemplateContext()));
     }
 
     [Test]
@@ -1064,10 +1064,10 @@ public class TestResourceGuards
         Assert.Throws<ScriptRuntimeException>(() => Template.Parse(script).Render());
     }
 
-    [TestCase("{{ x = 1; for i in 1..1000; x = x >> -1048576; end }}")]
-    [TestCase("{{ x = 1 << 1048576; x >> -1048576 }}")]
-    [TestCase("{{ x = 1 << 1048576; x >> -64 }}")]
-    [TestCase("{{ x = -1 << 1048576; x >> -64 }}")]
+    [TestCase("{{ x = 1; for i in 1..1000; x = x >> -65536; end }}")]
+    [TestCase("{{ x = 1 << 65536; x >> -65536 }}")]
+    [TestCase("{{ x = 1 << 65536; x >> -64 }}")]
+    [TestCase("{{ x = -1 << 65536; x >> -64 }}")]
     public void BigIntegerNegativeRightShiftEnforcesMaxBitLength(string script)
     {
         var exception = Assert.Throws<ScriptRuntimeException>(() => Template.Parse(script).Render());
@@ -1077,7 +1077,7 @@ public class TestResourceGuards
     [Test]
     public void BigIntegerNegativeRightShiftExceedingMaxShiftAmountRejects()
     {
-        var exception = Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ 1 >> -1048577 }}").Render());
+        var exception = Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ 1 >> -65537 }}").Render());
         StringAssert.Contains("Shift amount", exception!.Message);
     }
 
@@ -1086,8 +1086,8 @@ public class TestResourceGuards
     [TestCase("{{ (1 << 100) >> 50 == (1 << 50) }}", "true")]
     [TestCase("{{ (1 << 100) << -50 == (1 << 50) }}", "true")]
     [TestCase("{{ (1 << 100) >> -50 == (1 << 150) }}", "true")]
-    [TestCase("{{ (0 >> -1048576) == 0 }}", "true")]
-    [TestCase("{{ ((1 << 1048576) >> -63) > 0 }}", "true")]
+    [TestCase("{{ (0 >> -65536) == 0 }}", "true")]
+    [TestCase("{{ ((1 << 65536) >> -63) > 0 }}", "true")]
     public void BigIntegerShiftsWithinLimitsWork(string script, string expected)
     {
         Assert.AreEqual(expected, Template.Parse(script).Render());
@@ -1771,5 +1771,232 @@ public class TestResourceGuards
                 yield return i;
             }
         }
+    }
+
+    [TestCase("d + d")]
+    [TestCase("-d")]
+    [TestCase("d 1")]
+    [TestCase("d | math.abs")]
+    [TestCase("array.join [1] ',' d")]
+    [TestCase("array.each [1] d")]
+    [TestCase("array.filter [1] d")]
+    [TestCase("d | math.format ''")]
+    public void ErrorMessagesBoundSharedReferenceScriptObjectDag(string expression)
+    {
+        var template = Template.Parse($"{{{{ s = 'a' * 1000000; a = {{ x: s, y: s }}; b = {{ x: a, y: a }}; c = {{ x: b, y: b }}; d = {{ x: c, y: c }}; {expression} }}}}");
+        Assert.False(template.HasErrors, template.Messages.ToString());
+
+        foreach (var context in new[]
+        {
+            new TemplateContext(),
+            new TemplateContext { OnStringLimit = ScriptLimitBehavior.Throw },
+            new TemplateContext { LimitToString = 0, OutputLimit = 0 },
+        })
+        {
+            var sw = Stopwatch.StartNew();
+            var exception = Assert.Throws<ScriptRuntimeException>(() => template.Render(context));
+            sw.Stop();
+
+            Assert.IsNotNull(exception);
+            Assert.Less(exception!.Message.Length, 1024);
+            Assert.Less(sw.ElapsedMilliseconds, 1000);
+        }
+    }
+
+    [TestCase("{{ o = {}; o.a = o; -o }}", "Cannot negate")]
+    [TestCase("{{ o = {}; o.a = o; o + o }}", "Unsupported types")]
+    [TestCase("{{ o = {}; o.a = o; o 1 }}", "Invalid target function")]
+    [TestCase("{{ o = {}; o.a = o; o | math.abs }}", "is not a number")]
+    [TestCase("{{ o = {}; o.a = o; array.join [1] ',' o }}", "is not a function")]
+    public void ErrorMessagesOnCyclicScriptObjectPreserveOriginalError(string script, string expectedSubstring)
+    {
+        var template = Template.Parse(script);
+        var exception = Assert.Throws<ScriptRuntimeException>(() => template.Render());
+        Assert.IsNotNull(exception);
+        StringAssert.Contains(expectedSubstring, exception!.Message);
+        Assert.Less(exception.Message.Length, 1024);
+    }
+
+    [Test]
+    public void DirectScriptObjectToStringBoundsSharedReferenceDag()
+    {
+        var leaf = new string('a', 1_000_000);
+        var a = new ScriptObject { ["x"] = leaf, ["y"] = leaf };
+        var b = new ScriptObject { ["x"] = a, ["y"] = a };
+        var c = new ScriptObject { ["x"] = b, ["y"] = b };
+        var d = new ScriptObject { ["x"] = c, ["y"] = c };
+
+        var sw = Stopwatch.StartNew();
+        var text = d.ToString();
+        sw.Stop();
+
+        Assert.Less(sw.ElapsedMilliseconds, 1000);
+        Assert.LessOrEqual(text.Length, TemplateContext.DefaultLimitToString + 3);
+        StringAssert.EndsWith("...", text);
+
+        var small = new ScriptObject { ["a"] = 1, ["b"] = new ScriptObject { ["c"] = 2 } };
+        Assert.AreEqual("{a: 1, b: {c: 2}}", small.ToString());
+    }
+
+    [Test]
+    public async Task RenderRuntimeExceptionDoesNotSwallowCancellationSyncAndAsync()
+    {
+        var template = Template.Parse("{{ for i in 1..100; i; end }}");
+
+        var preCancelledSync = new TemplateContext
+        {
+            RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault,
+            CancellationToken = new CancellationToken(true)
+        };
+        Assert.Throws<ScriptAbortException>(() => template.Render(preCancelledSync));
+
+        var preCancelledAsync = new TemplateContext
+        {
+            RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault,
+            CancellationToken = new CancellationToken(true)
+        };
+        Assert.ThrowsAsync<ScriptAbortException>(async () => await template.RenderAsync(preCancelledAsync));
+
+        using var syncCts = new CancellationTokenSource();
+        var midCancelSync = new TemplateContext
+        {
+            RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault,
+            CancellationToken = syncCts.Token
+        };
+        midCancelSync.PushGlobal(new ScriptObject { ["seq"] = new CancellingSequence(syncCts, 2) });
+        Assert.Throws<ScriptAbortException>(() => Template.Parse("{{ for x in seq; x; end }}").Render(midCancelSync));
+
+        using var asyncCts = new CancellationTokenSource();
+        var midCancelAsync = new TemplateContext
+        {
+            RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault,
+            CancellationToken = asyncCts.Token
+        };
+        midCancelAsync.PushGlobal(new ScriptObject { ["seq"] = new CancellingSequence(asyncCts, 2) });
+        Assert.ThrowsAsync<ScriptAbortException>(async () => await Template.Parse("{{ for x in seq; x; end }}").RenderAsync(midCancelAsync));
+
+        var evalCancelled = new TemplateContext
+        {
+            RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault,
+            CancellationToken = new CancellationToken(true)
+        };
+        Assert.Throws<ScriptAbortException>(() => Template.Parse("{{ 'for i in 1..10; i; end' | object.eval }}").Render(evalCancelled));
+        Assert.Throws<ScriptAbortException>(() => Template.Parse("{{ '{{ for i in 1..10; i; end }}' | object.eval_template }}").Render(evalCancelled));
+    }
+
+    [Test]
+    public async Task RenderRuntimeExceptionDoesNotSwallowRecursiveLimitOrResourceLimits()
+    {
+        var recursiveTemplate = Template.Parse("{{ func f; f; f; end; f }}");
+
+        var syncContext = new TemplateContext { RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault };
+        var sw = Stopwatch.StartNew();
+        var syncEx = Assert.Throws<ScriptRuntimeException>(() => recursiveTemplate.Render(syncContext));
+        sw.Stop();
+        StringAssert.Contains("recursive depth limit", syncEx!.Message);
+        Assert.Less(sw.ElapsedMilliseconds, 1000);
+
+        var asyncContext = new TemplateContext { RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault };
+        sw.Restart();
+        var asyncEx = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await recursiveTemplate.RenderAsync(asyncContext));
+        sw.Stop();
+        StringAssert.Contains("recursive depth limit", asyncEx!.Message);
+        Assert.Less(sw.ElapsedMilliseconds, 1000);
+
+        // LoopLimit must not be swallowed per-iteration inside nested loops
+        var loopTemplate = Template.Parse("{{ for i in 1..5; for j in 1..5; i; end; end }}");
+        var loopContext = new TemplateContext { LoopLimit = 10, RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault };
+        var loopEx = Assert.Throws<ScriptRuntimeException>(() => loopTemplate.Render(loopContext));
+        StringAssert.Contains("iteration limit", loopEx!.Message);
+
+        var loopAsyncContext = new TemplateContext { LoopLimit = 10, RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault };
+        var loopAsyncEx = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await loopTemplate.RenderAsync(loopAsyncContext));
+        StringAssert.Contains("iteration limit", loopAsyncEx!.Message);
+
+        // Range LoopLimit must not be swallowed either
+        var rangeEx = Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ for i in 1..20; i; end }}").Render(new TemplateContext { LoopLimit = 10, RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault }));
+        StringAssert.Contains("LoopLimit", rangeEx!.Message);
+
+        // LimitToString, OutputLimit, ObjectRecursionLimit, and builtin string guards must not be swallowed
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ 'a' * 100 }}").Render(new TemplateContext { LimitToString = 10, OutputLimit = 0, RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault }));
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ 'a' | string.pad_left 100 }}").Render(new TemplateContext { LimitToString = 10, OutputLimit = 0, RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault }));
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ 'a' | string.append 'bbbbbbbbbbb' }}").Render(new TemplateContext { LimitToString = 10, OutputLimit = 0, RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault }));
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ 'hello world' }}").Render(new TemplateContext { OutputLimit = 5, OnOutputLimit = ScriptLimitBehavior.Throw, RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault }));
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ o = {}; o.a = o; o }}").Render(new TemplateContext { RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault }));
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ s = 'object.eval s'; object.eval s }}").Render(new TemplateContext { RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault }));
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ s = '{{ object.eval_template s }}'; object.eval_template s }}").Render(new TemplateContext { RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault }));
+    }
+
+    [Test]
+    public async Task RenderRuntimeExceptionStillRendersOrdinaryRuntimeErrorsSyncAndAsync()
+    {
+        var template = Template.Parse("Test {{ 'error' | unknown }} behind {{ -'abc' }}");
+
+        var syncContext = new TemplateContext { RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault };
+        var syncResult = template.Render(syncContext);
+        StringAssert.StartsWith("Test [", syncResult);
+        StringAssert.Contains("] behind [", syncResult);
+
+        var asyncContext = new TemplateContext { RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault };
+        var asyncResult = await template.RenderAsync(asyncContext);
+        Assert.AreEqual(syncResult, asyncResult);
+    }
+
+    [Test]
+    public void BigIntegerMaxShiftToStringInLoopCompletesQuickly()
+    {
+        var rejectEx = Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ x = 1 << 1048576 }}").Render());
+        StringAssert.Contains("Shift amount", rejectEx!.Message);
+
+        var template = Template.Parse($"{{{{ x = 1 << {ScriptBinaryExpression.MaxBigIntegerShift}; for i in 1..20; x | string.size; end }}}}");
+        var sw = Stopwatch.StartNew();
+        var result = template.Render();
+        sw.Stop();
+
+        Assert.IsNotEmpty(result);
+        Assert.Less(sw.ElapsedMilliseconds, 1000);
+    }
+
+    [Test]
+    public void BigIntegerToStringObservesCancellation()
+    {
+        var big = BigInteger.One << 1000;
+        var cancelled = new TemplateContext { CancellationToken = new CancellationToken(true) };
+        Assert.Throws<ScriptAbortException>(() => cancelled.ObjectToString(big));
+        Assert.Throws<ScriptAbortException>(() => MathFunctions.Format(cancelled, default, big, "D"));
+        Assert.Throws<ScriptAbortException>(() => ObjectFunctions.Format(cancelled, default, big, "D"));
+    }
+
+    [TestCase("{{ date.parse '2016/01/05' | date.to_string '%d %b %Y' 'en-x-c1n1' }}")]
+    [TestCase("{{ date.parse '2016/01/05' '%Y/%m/%d' 'en-x-c1n1' }}")]
+    [TestCase("{{ date.parse_to_string '2016/01/05' '%Y-%m-%d' output_culture:'en-x-c1n1' }}")]
+    [TestCase("{{ date.parse_to_string '2016/01/05' '%Y-%m-%d' input_culture:'en-x-c1n1' }}")]
+    [TestCase("{{ 1523 | math.format 'N2' 'en-x-c1n1' }}")]
+    [TestCase("{{ 1523 | object.format 'N2' 'en-x-c1n1' }}")]
+    [TestCase("{{ 1523 | math.format 'N2' 'en-US-x-custom' }}")]
+    [TestCase("{{ 1523 | math.format 'N2' 'xx-YY' }}")]
+    public void SyntheticCultureNamesAreRejectedAcrossBuiltins(string script)
+    {
+        var exception = Assert.Throws<ScriptRuntimeException>(() => Template.Parse(script).Render());
+        Assert.IsNotNull(exception);
+        StringAssert.Contains("Culture", exception!.Message);
+    }
+
+    [TestCase("")]
+    [TestCase("en-US")]
+    [TestCase("en-GB")]
+    [TestCase("fr-FR")]
+    [TestCase("de-DE")]
+    [TestCase("tr-TR")]
+    [TestCase("zh-CN")]
+    [TestCase("zh-TW")]
+    public void StandardCultureNamesWorkAcrossBuiltins(string culture)
+    {
+        var context = new TemplateContext();
+        Assert.IsNotEmpty(Template.Parse($"{{{{ date.parse '2016/01/05' | date.to_string '%d %b %Y' '{culture}' }}}}").Render(context));
+        Assert.IsNotNull(Template.Parse($"{{{{ date.parse '2016/01/05' '%Y/%m/%d' '{culture}' }}}}").Evaluate(context));
+        Assert.IsNotEmpty(Template.Parse($"{{{{ date.parse_to_string '2016/01/05' '%Y-%m-%d' output_culture:'{culture}' input_culture:'{culture}' }}}}").Render(context));
+        Assert.IsNotEmpty(Template.Parse($"{{{{ 1523 | math.format 'N2' '{culture}' }}}}").Render(context));
+        Assert.IsNotEmpty(Template.Parse($"{{{{ 1523 | object.format 'N2' '{culture}' }}}}").Render(context));
     }
 }
