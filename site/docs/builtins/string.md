@@ -725,15 +725,15 @@ string.slice <text> <start> <length>?
 
 #### Description
 
-The slice returns a substring, starting at the specified index. An optional second parameter can be passed to specify the length of the substring.
-If no second parameter is given, a substring with the remaining characters will be returned.
-A negative `start` counts from the end of the string. An empty string is returned when `length` is negative, or when no `length` is given and `start` is before the beginning of the string.
+Returns a substring starting at `start`. If `length` is omitted or `null`, returns the rest of the string, or an empty string if `start` is out of bounds.
+With a numeric `length`, only the part of the requested range that overlaps the string is returned.
+For example, `"test" | string.slice (-5) 3` returns `"te"`, but `"test" | string.slice (-5)` returns `""`.
 
 #### Arguments
 
 - `text`: The input string
-- `start`: The starting index character where the slice should start from the input `text` string
-- `length`: The number of characters. If not specified, the remaining of the string will be returned.
+- `start`: The zero-based starting index. Negative values count from the end of the string.
+- `length`: The number of characters to request. Zero or negative values return an empty string.
 
 #### Returns
 
@@ -764,14 +764,14 @@ string.slice1 <text> <start> <length: 1>?
 
 #### Description
 
-The slice returns a substring, starting at the specified index. An optional second parameter can be passed to specify the length of the substring.
-If no second parameter is given, a substring with the first character will be returned.
+Returns the character at `start`, or an empty string if `start` is out of bounds.
+With a numeric `length`, returns the same substring as `string.slice`.
 
 #### Arguments
 
 - `text`: The input string
-- `start`: The starting index character where the slice should start from the input `text` string
-- `length`: The number of character. Default is 1, meaning that only the first character at `start` position will be returned.
+- `start`: The zero-based starting index. Negative values count from the end of the string.
+- `length`: The number of characters to request. Defaults to 1. Zero or negative values return an empty string.
 
 #### Returns
 
