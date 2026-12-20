@@ -487,6 +487,7 @@ namespace Scriban.Tests
         [TestCase("{{ x = 15 | math.format 'x9'; x | string.size }}")]
         [TestCase("{{ x = 1.5 | object.format 'F10'; x | string.size }}")]
         [TestCase("{{ x = 15 | object.format 'D10'; x | string.size }}")]
+        [TestCase("{{ x = {} | object.format 'D10'; x | string.size }}")]
         [TestCase("{{ x = 15 | object.format 'n99999999999'; x | string.size }}")]
         public void NumberFormatPrecisionShouldRespectLimitToString(string script)
         {

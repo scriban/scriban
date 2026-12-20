@@ -375,54 +375,72 @@ namespace Scriban.Runtime
             return ToStringCore(formatProvider);
         }
 
+        [ThreadStatic]
+        private static HashSet<ScriptObject>? _activeToString;
+
         internal string ToStringCore(IFormatProvider? formatProvider)
         {
-            var context = formatProvider as TemplateContext;
-            var result = new StringBuilder();
-            if (!Append("{")) return result.ToString();
-            bool isFirst = true;
-            foreach (var item in this)
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+
+            var active = _activeToString ??= new HashSet<ScriptObject>(ScriptObjectCloneContext.ObjectReferenceEqualityComparer.Default);
+            if (!active.Add(this))
             {
-                context?.CheckAbort();
-                if (!isFirst)
+                throw new InvalidOperationException("Structure is too deeply nested or contains reference loops.");
+            }
+
+            try
+            {
+                var context = formatProvider as TemplateContext;
+                var result = new StringBuilder();
+                if (!Append("{")) return result.ToString();
+                bool isFirst = true;
+                foreach (var item in this)
                 {
-                    if (!Append(", ")) return result.ToString();
-                }
-                if (IsSimpleKey(item.Key))
-                {
-                    if (!Append(item.Key)) return result.ToString();
-                }
-                else
-                {
-                    if (!Append(context is not null ? context.ObjectToStringNested(item.Key, result.Length) : $"\"{StringFunctions.Escape(item.Key)}\"")) return result.ToString();
-                }
-                if (!Append(": ")) return result.ToString();
-                if (context is not null)
-                {
-                    if (!Append(context.ObjectToStringNested(item.Value, result.Length))) return result.ToString();
-                }
-                else
-                {
-                    var value = item.Value;
-                    if (value is IFormattable formattable)
+                    context?.CheckAbort();
+                    if (!isFirst)
                     {
-                        Append(formattable.ToString(null, formatProvider));
+                        if (!Append(", ")) return result.ToString();
+                    }
+                    if (IsSimpleKey(item.Key))
+                    {
+                        if (!Append(item.Key)) return result.ToString();
                     }
                     else
                     {
-                        Append(value?.ToString());
+                        if (!Append(context is not null ? context.ObjectToStringNested(item.Key, result.Length) : $"\"{StringFunctions.Escape(item.Key)}\"")) return result.ToString();
                     }
+                    if (!Append(": ")) return result.ToString();
+                    if (context is not null)
+                    {
+                        if (!Append(context.ObjectToStringNested(item.Value, result.Length))) return result.ToString();
+                    }
+                    else
+                    {
+                        var value = item.Value;
+                        if (value is IFormattable formattable)
+                        {
+                            Append(formattable.ToString(null, formatProvider));
+                        }
+                        else
+                        {
+                            Append(value?.ToString());
+                        }
+                    }
+                    isFirst = false;
                 }
-                isFirst = false;
-            }
-            Append("}");
-            return result.ToString();
+                Append("}");
+                return result.ToString();
 
-            bool Append(string? text)
+                bool Append(string? text)
+                {
+                    if (context is not null) return context.TryAppendToString(result, text);
+                    result.Append(text);
+                    return true;
+                }
+            }
+            finally
             {
-                if (context is not null) return context.TryAppendToString(result, text);
-                result.Append(text);
-                return true;
+                active.Remove(this);
             }
         }
 
@@ -636,7 +654,7 @@ namespace Scriban.Runtime
             }
         }
 
-        private sealed class ObjectReferenceEqualityComparer : IEqualityComparer<object>
+        internal sealed class ObjectReferenceEqualityComparer : IEqualityComparer<object>
         {
             internal static readonly ObjectReferenceEqualityComparer Default = new ObjectReferenceEqualityComparer();
 

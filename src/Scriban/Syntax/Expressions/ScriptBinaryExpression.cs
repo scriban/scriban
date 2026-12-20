@@ -748,17 +748,25 @@ namespace Scriban.Syntax
         /// <summary>
         /// Maximum supported shift amount
         /// </summary>
-        private const int MaxBigIntegerShift = 1024 * 1024;
+        internal const int MaxBigIntegerShift = 1024 * 1024;
         // Maximum bit length of any big integer result (a 64-bit integer shifted by MaxBigIntegerShift fits)
-        private const long MaxBigIntegerBits = MaxBigIntegerShift + 64;
+        internal const long MaxBigIntegerBits = MaxBigIntegerShift + 64;
 
-        private static long GetBitLength(BigInteger value)
+        internal static long GetBitLength(BigInteger value)
         {
             if (value.IsZero) return 0;
-#if NET5_0_OR_GREATER
-            return (long)BigInteger.Abs(value).GetBitLength();
+#if NET6_0_OR_GREATER
+            return BigInteger.Abs(value).GetBitLength();
 #else
-            return (long)Math.Floor(BigInteger.Log(BigInteger.Abs(value), 2)) + 1;
+            // Log rounds up just below powers of two. Count the high byte exactly;
+            // a positive sign-padding byte contributes zero bits.
+            var bytes = BigInteger.Abs(value).ToByteArray();
+            long bits = (bytes.Length - 1L) * 8;
+            for (int high = bytes[bytes.Length - 1]; high != 0; high >>= 1)
+            {
+                bits++;
+            }
+            return bits;
 #endif
         }
 
@@ -790,11 +798,23 @@ namespace Scriban.Syntax
         private static BigInteger ShiftLeftBigInteger(TemplateContext context, SourceSpan span, BigInteger left, BigInteger right)
         {
             var shift = ValidateShiftAmount(span, right);
-            if (shift > 0 && GetBitLength(left) + shift > MaxBigIntegerBits)
+            if (shift > 0 && !left.IsZero && GetBitLength(left) + shift > MaxBigIntegerBits)
             {
                 ThrowBigIntegerTooLarge(span, ScriptBinaryOperator.ShiftLeft);
             }
+            context.CheckAbort();
             return left << shift;
+        }
+
+        private static BigInteger ShiftRightBigInteger(TemplateContext context, SourceSpan span, BigInteger left, BigInteger right)
+        {
+            var shift = ValidateShiftAmount(span, right);
+            if (shift < 0 && !left.IsZero && GetBitLength(left) + (-(long)shift) > MaxBigIntegerBits)
+            {
+                ThrowBigIntegerTooLarge(span, ScriptBinaryOperator.ShiftRight);
+            }
+            context.CheckAbort();
+            return left >> shift;
         }
 
         private static BigInteger PowerBigInteger(TemplateContext context, SourceSpan span, BigInteger left, BigInteger right)
@@ -833,9 +853,9 @@ namespace Scriban.Syntax
                     return left / right;
 
                 case ScriptBinaryOperator.ShiftLeft:
-                    return (BigInteger)left << ValidateShiftAmount(span, right);
+                    return ShiftLeftBigInteger(context, span, left, right);
                 case ScriptBinaryOperator.ShiftRight:
-                    return (BigInteger)left >> ValidateShiftAmount(span, right);
+                    return ShiftRightBigInteger(context, span, left, right);
 
                 case ScriptBinaryOperator.Power:
                     if (right < 0)
@@ -908,7 +928,7 @@ namespace Scriban.Syntax
                 case ScriptBinaryOperator.ShiftLeft:
                     return ShiftLeftBigInteger(context, span, left, right);
                 case ScriptBinaryOperator.ShiftRight:
-                    return left >> ValidateShiftAmount(span, right);
+                    return ShiftRightBigInteger(context, span, left, right);
 
                 case ScriptBinaryOperator.Power:
                     if (right < 0)

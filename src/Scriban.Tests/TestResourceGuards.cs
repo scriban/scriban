@@ -4,7 +4,10 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -851,11 +854,301 @@ public class TestResourceGuards
         public ValueTask<string?> LoadAsync(TemplateContext context, SourceSpan callerSpan, string templatePath) => new(_templates[templatePath]);
     }
 
+    [TestCase("{{ 1e999999999 }}", false)]
+    [TestCase("{{ 1e1000000 }}", false)]
+    [TestCase("{{ 1e315673 }}", false)]
+    [TestCase("{{ 2e315672 }}", false)]
+    [TestCase("{{ 1e999999999 }}", true)]
+    [TestCase("{{ 1e1000000 }}", true)]
+    public void OversizedDecimalExponentLiteralsProduceParserError(string input, bool isLiquid)
+    {
+        var sw = Stopwatch.StartNew();
+        var template = isLiquid ? Template.ParseLiquid(input) : Template.Parse(input);
+        sw.Stop();
+
+        Assert.True(template.HasErrors);
+        StringAssert.Contains("exceeds the maximum supported integer magnitude", template.Messages.ToString());
+        Assert.Less(sw.ElapsedMilliseconds, 1000);
+    }
+
+    [Test]
+    public void OversizedDecimalHexAndBinaryLiteralsProduceParserError()
+    {
+        var inputs = new[]
+        {
+            "{{ 1" + new string('0', 315673) + " }}",
+            "{{ 0x1" + new string('0', 262160) + " }}",
+            "{{ 0x" + new string('f', 262161) + " }}",
+            "{{ 0b1" + new string('0', 1048640) + " }}",
+            "{{ 0b" + new string('1', 1048641) + " }}",
+            "{{ 0b1." + new string('1', 1048640) + " }}",
+        };
+
+        foreach (var input in inputs)
+        {
+            var sw = Stopwatch.StartNew();
+            var template = Template.Parse(input);
+            sw.Stop();
+
+            Assert.True(template.HasErrors, $"Expected parser error for length {input.Length}");
+            StringAssert.Contains("exceeds the maximum supported integer magnitude", template.Messages.ToString());
+            Assert.Less(sw.ElapsedMilliseconds, 1000);
+
+            var liquidTemplate = Template.ParseLiquid(input);
+            Assert.True(liquidTemplate.HasErrors, $"Expected Liquid parser error for length {input.Length}");
+            StringAssert.Contains("exceeds the maximum supported integer magnitude", liquidTemplate.Messages.ToString());
+        }
+    }
+
+    [TestCase("{{ 1e3 }}", "1000", false)]
+    [TestCase("{{ 1e15 }}", "1000000000000000", false)]
+    [TestCase("{{ 1e40 }}", "10000000000000000000000000000000000000000", false)]
+    [TestCase("{{ 0e999999999 }}", "0", false)]
+    [TestCase("{{ 100e-2 }}", "1", false)]
+    [TestCase("{{ 100000000000000000000000e-2 }}", "1000000000000000000000", false)]
+    [TestCase("{{ 0x10000000000000000 }}", "18446744073709551616", false)]
+    [TestCase("{{ 0x0ffffffffffffffffu }}", "18446744073709551615", false)]
+    [TestCase("{{ 0b11111111 }}", "255", false)]
+    [TestCase("{{ 0b11111111111111111111111111111111u }}", "4294967295", false)]
+    [TestCase("{{ 0b11111111111111111111111111111111 }}", "-1", false)]
+    [TestCase("{{ 0b10000000000000000000000000000000000000000000000000000000000000000 }}", "18446744073709551616", false)]
+    [TestCase("{{ 0b101.01 }}", "5.25", false)]
+    [TestCase("{{ 0b101.01f }}", "5.25", false)]
+    [TestCase("{{ 0b0.001 }}", "0.125", false)]
+    [TestCase("{{ 1e5 }}", "100000", true)]
+    [TestCase("{{ 0xff }}", "255", true)]
+    [TestCase("{{ 0b1010 }}", "10", true)]
+    public void ValidIntegerExponentHexAndBinaryLiteralsStillWork(string input, string expected, bool isLiquid)
+    {
+        var template = isLiquid ? Template.ParseLiquid(input) : Template.Parse(input);
+        Assert.False(template.HasErrors, template.Messages.ToString());
+        Assert.AreEqual(expected, template.Render());
+    }
+
+    [TestCase("0b0.0f", typeof(float))]
+    [TestCase("0b0.000F", typeof(float))]
+    [TestCase("0b0.0d", typeof(double))]
+    [TestCase("0b0.0", typeof(double))]
+    public void ZeroBinaryFractionPreservesLiteralType(string input, Type expectedType)
+    {
+        var template = Template.Parse(input, lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
+        Assert.False(template.HasErrors, template.Messages.ToString());
+        var value = template.Evaluate(new TemplateContext());
+        Assert.IsInstanceOf(expectedType, value);
+        Assert.AreEqual(0, value);
+    }
+
+    [Test]
+    public void LargestPositiveHexIntegerParsesExactly()
+    {
+        const int maxBits = 1048640;
+        // The leading zero keeps BigInteger's signed hex representation positive.
+        var input = "0x0" + new string('f', maxBits / 4);
+        var template = Template.Parse(input, lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
+        Assert.False(template.HasErrors, template.Messages.ToString());
+        Assert.AreEqual((BigInteger.One << maxBits) - 1, template.Evaluate(new TemplateContext()));
+    }
+
+    [Test]
+    public void InvalidNegativeExponentIntegerStillErrors()
+    {
+        var template = Template.Parse("{{ 1e-2 }}");
+        Assert.True(template.HasErrors);
+        StringAssert.Contains("Unable to parse the integer", template.Messages.ToString());
+    }
+
+    [Test]
+    public void LargeValidBinaryLiteralParsesInLinearTime()
+    {
+        var input = "0b1" + new string('0', 100000);
+        var sw = Stopwatch.StartNew();
+        var template = Template.Parse(input, lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
+        sw.Stop();
+
+        Assert.False(template.HasErrors, template.Messages.ToString());
+        Assert.Less(sw.ElapsedMilliseconds, 1000);
+        Assert.AreEqual(BigInteger.One << 100000, template.Evaluate(new TemplateContext()));
+    }
+
+    [Test]
+    public void ObjectFormatOnCyclicScriptObjectThrowsCleanly()
+    {
+        var template = Template.Parse("{{ o = {}; o.a = o; o | object.format '' }}");
+        var exception = Assert.Throws<ScriptRuntimeException>(() => template.Render());
+        StringAssert.Contains("Structure is too deeply nested or contains reference loops", exception!.Message);
+    }
+
+    [Test]
+    public void ObjectFormatOnDagScriptObjectRespectsLimits()
+    {
+        var deepDag = Template.Parse("{{ o = {}; for i in 1..25; o = {a: o, b: o}; end; o | object.format '' }}");
+        var exception = Assert.Throws<ScriptRuntimeException>(() => deepDag.Render());
+        StringAssert.Contains("Structure is too deeply nested or contains reference loops", exception!.Message);
+
+        var shallowDag = Template.Parse("{{ o = {x: 1}; for i in 1..16; o = {a: o, b: o}; end; o | object.format '' }}");
+        var truncateContext = new TemplateContext { LimitToString = 64, OutputLimit = 0 };
+        var truncated = shallowDag.Render(truncateContext);
+        Assert.AreEqual(67, truncated.Length);
+        StringAssert.EndsWith("...", truncated);
+
+        var throwContext = new TemplateContext { LimitToString = 64, OutputLimit = 0, OnStringLimit = ScriptLimitBehavior.Throw };
+        var limitEx = Assert.Throws<ScriptRuntimeException>(() => shallowDag.Render(throwContext));
+        StringAssert.Contains("LimitToString", limitEx!.Message);
+
+        var cancelContext = new TemplateContext { CancellationToken = new CancellationToken(true) };
+        Assert.Throws<ScriptAbortException>(() => Template.Parse("{{ {a: 1} | object.format '' }}").Render(cancelContext));
+    }
+
+    [Test]
+    public void DirectScriptObjectToStringHandlesCyclesAndSharedReferences()
+    {
+        var cyclic = new ScriptObject();
+        cyclic["a"] = cyclic;
+        Assert.Throws<InvalidOperationException>(() => cyclic.ToString());
+        Assert.Throws<InvalidOperationException>(() => cyclic.ToString(null, CultureInfo.InvariantCulture));
+
+        var a = new ScriptObject();
+        var b = new ScriptObject();
+        a["b"] = b;
+        b["a"] = a;
+        Assert.Throws<InvalidOperationException>(() => a.ToString());
+
+        var leaf = new ScriptObject { ["x"] = 1 };
+        var root = new ScriptObject { ["a"] = leaf, ["b"] = leaf };
+        Assert.AreEqual("{a: {x: 1}, b: {x: 1}}", root.ToString());
+    }
+
+    [Test]
+    public void ObjectFormatPassesFormatOnlyToTheRequestedObject()
+    {
+        var context = new TemplateContext();
+        var child = new DecoratedScriptObject { ["n"] = 1.5 };
+        var value = new DecoratedScriptObject { ["child"] = child };
+        var culture = context.CurrentCulture;
+        Assert.AreEqual("label<{child: <{n: 1,5}>}>", ObjectFunctions.Format(context, default, value, "label", "fr-FR"));
+        Assert.AreSame(culture, context.CurrentCulture);
+        Assert.AreEqual("<{child: <{n: 1.5}>}>", context.ObjectToString(value));
+    }
+
+    [TestCase("{{ 255 | object.format 'X4' }}", "00FF")]
+    [TestCase("{{ 1523 | object.format 'N2' 'en-US' }}", "1,523.00")]
+    [TestCase("{{ {a: 1.5} | object.format '' 'fr-FR' }}", "{a: 1,5}")]
+    [TestCase("{{ date.parse '2016/01/05' | object.format 'yyyy-MM-dd' }}", "2016-01-05")]
+    public void ObjectFormatPreservesValidFormattingAndCulture(string script, string expected)
+    {
+        Assert.AreEqual(expected, Template.Parse(script).Render());
+    }
+
+    [TestCase("{{ o = {}; o.a = o; o | math.format '' }}")]
+    [TestCase("{{ o = {}; for i in 1..25; o = {a: o, b: o}; end; o | math.format '' }}")]
+    public void MathFormatOnCyclicOrDeepDagScriptObjectFailsCleanly(string script)
+    {
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse(script).Render());
+    }
+
+    [TestCase("{{ x = 1; for i in 1..1000; x = x >> -1048576; end }}")]
+    [TestCase("{{ x = 1 << 1048576; x >> -1048576 }}")]
+    [TestCase("{{ x = 1 << 1048576; x >> -64 }}")]
+    [TestCase("{{ x = -1 << 1048576; x >> -64 }}")]
+    public void BigIntegerNegativeRightShiftEnforcesMaxBitLength(string script)
+    {
+        var exception = Assert.Throws<ScriptRuntimeException>(() => Template.Parse(script).Render());
+        StringAssert.Contains("exceeds the maximum supported integer magnitude", exception!.Message);
+    }
+
+    [Test]
+    public void BigIntegerNegativeRightShiftExceedingMaxShiftAmountRejects()
+    {
+        var exception = Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ 1 >> -1048577 }}").Render());
+        StringAssert.Contains("Shift amount", exception!.Message);
+    }
+
+    [TestCase("{{ 1 >> -4 }}", "16")]
+    [TestCase("{{ 16 << -2 }}", "4")]
+    [TestCase("{{ (1 << 100) >> 50 == (1 << 50) }}", "true")]
+    [TestCase("{{ (1 << 100) << -50 == (1 << 50) }}", "true")]
+    [TestCase("{{ (1 << 100) >> -50 == (1 << 150) }}", "true")]
+    [TestCase("{{ (0 >> -1048576) == 0 }}", "true")]
+    [TestCase("{{ ((1 << 1048576) >> -63) > 0 }}", "true")]
+    public void BigIntegerShiftsWithinLimitsWork(string script, string expected)
+    {
+        Assert.AreEqual(expected, Template.Parse(script).Render());
+    }
+
+    [TestCase("{{ date.format = '%c' * 10; x = date.now | string.size }}")]
+    [TestCase("{{ date.format = '%c' * 10; date.now }}")]
+    [TestCase("{{ date.parse '2016/01/05' ('%c' * 10) }}")]
+    [TestCase("{{ date.parse_to_string '2016/01/05' '%Y' input_pattern: ('%c' * 10) }}")]
+    public void DateTimeObjectToStringAndParseCustomFormatEnforceLimitToString(string script)
+    {
+        var context = new TemplateContext { LimitToString = 64, OutputLimit = 0 };
+        var exception = Assert.Throws<ScriptRuntimeException>(() => Template.Parse(script).Render(context));
+        StringAssert.Contains("LimitToString", exception!.Message);
+    }
+
+    [Test]
+    public void DateTimeObjectToStringAndParseCustomFormatWorkWithinAndWithoutLimits()
+    {
+        var limitedContext = new TemplateContext { LimitToString = 20, OutputLimit = 0 };
+        Assert.AreEqual("2016-01-05", Template.Parse("{{ date.format = '%Y-%m-%d'; date.parse '2016/01/05' '%Y/%m/%d' }}").Render(limitedContext));
+
+        var unlimitedContext = new TemplateContext { LimitToString = 0, OutputLimit = 0 };
+        Assert.AreEqual("20162016201620162016", Template.Parse("{{ date.format = '%Y' * 5; date.parse '2016/01/05' }}").Render(unlimitedContext));
+
+        var cancelContext = new TemplateContext { CancellationToken = new CancellationToken(true) };
+        Assert.Throws<ScriptAbortException>(() => Template.Parse("{{ date.parse '2016/01/05' '%Y/%m/%d' }}").Render(cancelContext));
+    }
+
+    [Test]
+    public void HtmlStripDoesNotBacktrackCatastrophically()
+    {
+        var inputs = new[]
+        {
+            "<" + string.Concat(Enumerable.Repeat("=a", 1000)),
+            "<" + string.Concat(Enumerable.Repeat("=a ", 1000)),
+            "<" + string.Concat(Enumerable.Repeat("='a", 1000)),
+        };
+
+        var scribanTemplate = Template.Parse("{{ text | html.strip }}");
+        var liquidTemplate = Template.ParseLiquid("{{ text | strip_html }}");
+
+        foreach (var text in inputs)
+        {
+            var sw = Stopwatch.StartNew();
+            var scribanResult = scribanTemplate.Render(new { text });
+            sw.Stop();
+            Assert.AreEqual(text, scribanResult);
+            Assert.Less(sw.ElapsedMilliseconds, 1000);
+
+            sw.Restart();
+            var liquidContext = new LiquidTemplateContext();
+            liquidContext.PushGlobal(new ScriptObject { ["text"] = text });
+            var liquidResult = liquidTemplate.Render(liquidContext);
+            sw.Stop();
+            Assert.AreEqual(text, liquidResult);
+            Assert.Less(sw.ElapsedMilliseconds, 1000);
+        }
+    }
+
+    [TestCase("<p>Hello</p>", "Hello")]
+    [TestCase("<a href=foo=bar>link</a>", "link")]
+    [TestCase("<a title=\"x=y\">link</a>", "link")]
+    [TestCase("<a title='x>y' data=1=2>link</a>", "link")]
+    [TestCase("<a b= c>ok</a>", "ok")]
+    [TestCase("<script>var x = 1 < 2;</script>ok", "ok")]
+    [TestCase("<style>body { color: red; }</style>ok", "ok")]
+    [TestCase("<!-- comment -->ok", "ok")]
+    public void HtmlStripPreservesNormalTagStripping(string input, string expected)
+    {
+        var template = Template.Parse("{{ text | html.strip }}");
+        Assert.AreEqual(expected, template.Render(new { text = input }));
+    }
+
     private sealed class DecoratedScriptObject : ScriptObject
     {
         public override string ToString(string? format, IFormatProvider? formatProvider)
         {
-            return "<" + base.ToString(format, formatProvider) + ">";
+            return format + "<" + base.ToString(format, formatProvider) + ">";
         }
     }
 

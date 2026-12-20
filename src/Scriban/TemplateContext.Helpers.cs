@@ -81,6 +81,7 @@ namespace Scriban
         private int _objectToStringLevel;
         private int _currentToStringLength;
         private string? _concatenationOperand;
+        private (ScriptObject? Value, string? Format) _scriptObjectFormat;
         private long _currentOutputLength;
         private bool _hasOutputLimitEllipsis;
         private int _renderDepth;
@@ -118,6 +119,23 @@ namespace Scriban
                 return text;
             }
             return ObjectToStringCore(value, nested);
+        }
+
+        internal string FormatScriptObject(ScriptObject value, string format, CultureInfo? culture)
+        {
+            // Keep virtual ObjectToString dispatch, but pass the explicit format only to this object.
+            var previous = _scriptObjectFormat;
+            if (culture is not null) PushCulture(culture);
+            try
+            {
+                _scriptObjectFormat = (value, format);
+                return ObjectToString(value) ?? string.Empty;
+            }
+            finally
+            {
+                _scriptObjectFormat = previous;
+                if (culture is not null) PopCulture();
+            }
         }
 
         internal string GetConcatenationOperand(object? value)
@@ -246,7 +264,7 @@ namespace Scriban
                     StrictVariables = false;
                     if (GetValue(DateTimeFunctions.DateVariable) is DateTimeFunctions dateTimeFunctions)
                     {
-                        return dateTimeFunctions.ToString(dt, dateTimeFunctions.Format, CurrentCulture);
+                        return dateTimeFunctions.ToString(this, dt, dateTimeFunctions.Format, CurrentCulture);
                     }
                 }
                 finally
@@ -258,7 +276,8 @@ namespace Scriban
             // If the value is formattable, use the formatter directly
             if (value is IFormattable formattable)
             {
-                return formattable.ToString(null, this);
+                var format = ReferenceEquals(value, _scriptObjectFormat.Value) ? _scriptObjectFormat.Format : null;
+                return formattable.ToString(format, this);
             }
 
             if (value is IConvertible convertible)

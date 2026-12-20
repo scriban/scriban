@@ -49,8 +49,9 @@ namespace Scriban.Functions
     {
         private const string FormatKey = "format";
 
-        // LimitToString of the TemplateContext calling `date.to_string`, 0 (disabled) otherwise
+        // LimitToString and active context of the TemplateContext calling `date.to_string` or formatting a DateTime
         [ThreadStatic] private static int _toStringLimit;
+        [ThreadStatic] private static TemplateContext? _toStringContext;
 
         // This is exposed as well as default_format
         public const string DefaultFormat = "%d %b %Y";
@@ -254,7 +255,7 @@ namespace Scriban.Functions
 
         private static readonly Regex PlusFollowedByNumberRegex = new Regex(@"\+\d");
 
-        private static string? ParseCustomFormat(CultureInfo culture, string? pattern, out CultureInfo cultureOverride)
+        private static string? ParseCustomFormat(CultureInfo culture, string? pattern, out CultureInfo cultureOverride, int limitToString = 0, TemplateContext? context = null)
         {
             cultureOverride = culture;
             if (pattern is null)
@@ -280,6 +281,7 @@ namespace Scriban.Functions
             var builder = new StringBuilder();
             for (int i = 0; i < pattern.Length; i++)
             {
+                context?.CheckAbort();
                 var c = pattern[i];
                 if (c == '%' && (i + 1) < pattern.Length)
                 {
@@ -298,16 +300,20 @@ namespace Scriban.Functions
                         {
                             throw new ArgumentException($"The pattern %{format} is not supported for the parse method", nameof(pattern));
                         }
-                        builder.Append(ExpandStandardFormat(formatterPair.Item2, cultureOverride));
+                        var expanded = ExpandStandardFormat(formatterPair.Item2, cultureOverride);
+                        StringFunctions.VerifyResultStringLength(limitToString, (long)builder.Length + expanded.Length);
+                        builder.Append(expanded);
                     }
                     else
                     {
+                        StringFunctions.VerifyResultStringLength(limitToString, (long)builder.Length + 2);
                         builder.Append('%');
                         builder.Append(format);
                     }
                 }
                 else
                 {
+                    StringFunctions.VerifyResultStringLength(limitToString, (long)builder.Length + 1);
                     builder.Append(c);
                 }
             }
@@ -337,7 +343,7 @@ namespace Scriban.Functions
             var dateTimeStyle = hasOffset || hasZ ? DateTimeStyles.None : DateTimeStyles.AssumeLocal;
 
             var currentCulture = (culture is not null ? CultureInfo.GetCultureInfo(culture) : context.CurrentCulture) ?? context.CurrentCulture;
-            var customFormat = ParseCustomFormat(currentCulture, pattern, out var inputCulture);
+            var customFormat = ParseCustomFormat(currentCulture, pattern, out var inputCulture, context.LimitToString, context);
 
             var result = new DateTime();
             if (customFormat is not null)
@@ -435,7 +441,7 @@ namespace Scriban.Functions
                 return null;
             }
             var outputCulture = (output_culture is not null ? CultureInfo.GetCultureInfo(output_culture) : context.CurrentCulture) ?? context.CurrentCulture;
-            return FormatDateTime(datetime.Value, output_pattern ?? DefaultFormat, outputCulture, context.LimitToString);
+            return FormatDateTime(datetime.Value, output_pattern ?? DefaultFormat, outputCulture, context.LimitToString, context);
         }
 
         public override IScriptObject Clone(bool deep)
@@ -534,15 +540,34 @@ namespace Scriban.Functions
                 pattern = "%g " + Format;
             }
 
-            return FormatDateTime(datetime.Value, pattern, culture, _toStringLimit);
+            return FormatDateTime(datetime.Value, pattern, culture, _toStringLimit, _toStringContext);
         }
 
-        private static string FormatDateTime(DateTime datetime, string pattern, CultureInfo culture, int limitToString)
+        internal string? ToString(TemplateContext context, DateTime? datetime, string pattern, CultureInfo culture)
+        {
+            // Pass LimitToString and active context to FormatDateTime through ToString, which has no TemplateContext parameter
+            var previousLimit = _toStringLimit;
+            var previousContext = _toStringContext;
+            _toStringLimit = context.LimitToString;
+            _toStringContext = context;
+            try
+            {
+                return ToString(datetime, pattern, culture);
+            }
+            finally
+            {
+                _toStringLimit = previousLimit;
+                _toStringContext = previousContext;
+            }
+        }
+
+        private static string FormatDateTime(DateTime datetime, string pattern, CultureInfo culture, int limitToString, TemplateContext? context = null)
         {
             var builder = new StringBuilder();
 
             for (int i = 0; i < pattern.Length; i++)
             {
+                context?.CheckAbort();
                 var c = pattern[i];
                 if (c == '%' && (i + 1) < pattern.Length)
                 {
@@ -631,17 +656,7 @@ namespace Scriban.Functions
         private string? ToStringTrampoline(TemplateContext context, DateTime? date, string pattern, string? culture = null)
         {
             var cultureObject = culture is not null ? CultureInfo.GetCultureInfo(culture) : null;
-            // Pass LimitToString to FormatDateTime through ToString, which has no TemplateContext parameter
-            var previousLimit = _toStringLimit;
-            _toStringLimit = context.LimitToString;
-            try
-            {
-                return ToString(date, pattern, cultureObject ?? context.CurrentCulture);
-            }
-            finally
-            {
-                _toStringLimit = previousLimit;
-            }
+            return ToString(context, date, pattern, cultureObject ?? context.CurrentCulture);
         }
     }
 }

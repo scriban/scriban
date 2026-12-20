@@ -213,7 +213,7 @@ namespace Scriban.Functions
             var formattable = value as IFormattable;
             if (!IsNumber(value) || formattable is null)
             {
-                throw new ScriptRuntimeException(span, $"Unexpected `{value}`. Must be a formattable number");
+                throw new ScriptRuntimeException(span, $"Unexpected `{context.ObjectToString(value)}`. Must be a formattable number");
             }
             StringFunctions.VerifyFormatPrecision(context, format);
             return formattable.ToString(format, culture is not null ? GetFormatCulture(culture) : context.CurrentCulture);

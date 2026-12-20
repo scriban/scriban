@@ -115,6 +115,139 @@ namespace Scriban.Parsing
             return literal;
         }
 
+        private static readonly char[] ExponentChars = { 'e', 'E' };
+
+        // Maximum decimal digits of a positive integer whose magnitude can fit in MaxBigIntegerBits:
+        // floor(MaxBigIntegerBits / log2(10)) + 1 (10^315672 fits in 1,048,640 bits; 10^315673 requires 1,048,644 bits).
+        private const long MaxBigIntegerDecimalDigits = (long)(ScriptBinaryExpression.MaxBigIntegerBits / 3.3219280948873623) + 1;
+        private const long MaxBigIntegerHexDigits = ScriptBinaryExpression.MaxBigIntegerBits / 4;
+
+        private void LogIntegerTooLarge()
+        {
+            LogError($"Integer literal exceeds the maximum supported integer magnitude of `{ScriptBinaryExpression.MaxBigIntegerBits}` bits.");
+        }
+
+        private static bool TryValidateDecimalIntegerMagnitude(string text, out bool isZero, out bool exceedsMagnitude)
+        {
+            isZero = false;
+            exceedsMagnitude = false;
+
+            int expIndex = text.IndexOfAny(ExponentChars);
+            int mantissaEnd = expIndex >= 0 ? expIndex : text.Length;
+            int mantissaStart = 0;
+            if (mantissaStart < mantissaEnd && (text[mantissaStart] == '+' || text[mantissaStart] == '-'))
+            {
+                mantissaStart++;
+            }
+
+            int firstNonZero = mantissaStart;
+            while (firstNonZero < mantissaEnd && text[firstNonZero] == '0')
+            {
+                firstNonZero++;
+            }
+
+            if (firstNonZero >= mantissaEnd)
+            {
+                if (mantissaEnd > mantissaStart)
+                {
+                    isZero = true;
+                    return true;
+                }
+                return false;
+            }
+
+            long significantLength = mantissaEnd - firstNonZero;
+            int trailingZeros = 0;
+            for (int i = mantissaEnd - 1; i > firstNonZero && text[i] == '0'; i--)
+            {
+                trailingZeros++;
+            }
+
+            long exponent = 0;
+            if (expIndex >= 0)
+            {
+                int pos = expIndex + 1;
+                bool isNegative = false;
+                if (pos < text.Length && (text[pos] == '+' || text[pos] == '-'))
+                {
+                    isNegative = text[pos] == '-';
+                    pos++;
+                }
+
+                if (pos >= text.Length)
+                {
+                    return false;
+                }
+
+                while (pos < text.Length && text[pos] == '0')
+                {
+                    pos++;
+                }
+
+                int expDigitCount = text.Length - pos;
+                if (expDigitCount > 0)
+                {
+                    if (isNegative)
+                    {
+                        // A negative exponent only produces an exact integer if the mantissa has at least as many trailing zeros.
+                        if (expDigitCount > 10 || !long.TryParse(text.Substring(pos), NumberStyles.None, CultureInfo.InvariantCulture, out long absExp) || absExp > trailingZeros)
+                        {
+                            return false;
+                        }
+                        exponent = -absExp;
+                    }
+                    else
+                    {
+                        if (expDigitCount > 10 || !long.TryParse(text.Substring(pos), NumberStyles.None, CultureInfo.InvariantCulture, out long posExp) || posExp > MaxBigIntegerDecimalDigits)
+                        {
+                            exceedsMagnitude = true;
+                            return false;
+                        }
+                        exponent = posExp;
+                    }
+                }
+            }
+
+            if (significantLength + exponent > MaxBigIntegerDecimalDigits)
+            {
+                exceedsMagnitude = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        private static BigInteger ParseUnsignedBinaryBigInteger(string text, int firstOne, int endExclusive, bool skipDot)
+        {
+            int bitLength = 0;
+            for (int i = firstOne; i < endExclusive; i++)
+            {
+                if (skipDot && text[i] == '.') continue;
+                bitLength++;
+            }
+
+            if (bitLength == 0)
+            {
+                return BigInteger.Zero;
+            }
+
+            // Extra top byte guarantees a non-negative two's-complement representation.
+            var bytes = new byte[(bitLength >> 3) + 1];
+            int bitIndex = 0;
+            for (int i = endExclusive - 1; i >= firstOne; i--)
+            {
+                var c = text[i];
+                if (skipDot && c == '.') continue;
+                if (c != '0')
+                {
+                    bytes[bitIndex >> 3] |= (byte)(1 << (bitIndex & 7));
+                }
+                bitIndex++;
+            }
+
+            return new BigInteger(bytes);
+        }
+
         private ScriptLiteral ParseInteger()
         {
             var literal = Open<ScriptLiteral>();
@@ -123,14 +256,33 @@ namespace Scriban.Parsing
             long result;
             if (!long.TryParse(text, NumberStyles.Integer|NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out result))
             {
-                bool isValid = false;
-
-                if (BigInteger.TryParse(text, NumberStyles.Integer | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out var bigResult))
+                if (!TryValidateDecimalIntegerMagnitude(text, out var isZero, out var exceedsMagnitude))
                 {
-                    literal.Value = bigResult;
-                    isValid = true;
+                    if (exceedsMagnitude)
+                    {
+                        LogIntegerTooLarge();
+                    }
+                    else
+                    {
+                        LogError($"Unable to parse the integer {text}");
+                    }
                 }
-                if (!isValid)
+                else if (isZero)
+                {
+                    literal.Value = 0;
+                }
+                else if (BigInteger.TryParse(text, NumberStyles.Integer | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out var bigResult))
+                {
+                    if (ScriptBinaryExpression.GetBitLength(bigResult) > ScriptBinaryExpression.MaxBigIntegerBits)
+                    {
+                        LogIntegerTooLarge();
+                    }
+                    else
+                    {
+                        literal.Value = bigResult;
+                    }
+                }
+                else
                 {
                     LogError($"Unable to parse the integer {text}");
                 }
@@ -167,15 +319,29 @@ namespace Scriban.Parsing
 
             if (!ulong.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out tempResult))
             {
-                bool isValid = false;
-
-                if (BigInteger.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var bigResult))
+                int firstNonZero = 0;
+                while (firstNonZero < text.Length && text[firstNonZero] == '0')
                 {
-                    literal.Value = bigResult;
-                    isValid = true;
+                    firstNonZero++;
                 }
 
-                if (!isValid)
+                long significantHexDigits = text.Length - firstNonZero;
+                if (significantHexDigits > MaxBigIntegerHexDigits)
+                {
+                    LogIntegerTooLarge();
+                }
+                else if (BigInteger.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var bigResult))
+                {
+                    if (ScriptBinaryExpression.GetBitLength(bigResult) > ScriptBinaryExpression.MaxBigIntegerBits)
+                    {
+                        LogIntegerTooLarge();
+                    }
+                    else
+                    {
+                        literal.Value = bigResult;
+                    }
+                }
+                else
                 {
                     LogError($"Unable to parse the integer {text}");
                 }
@@ -239,63 +405,96 @@ namespace Scriban.Parsing
                     text = text.Substring(0, text.Length - 1);
                 }
 
+                int endExclusive = text.Length;
+                while (endExclusive > dotIndex + 1 && text[endExclusive - 1] == '0')
+                {
+                    endExclusive--;
+                }
+
                 int exponent = dotIndex - 2;
-                var number = BigInteger.Zero;
-                int digit = 0;
-                for (int i = 2; i < text.Length; i++)
+                int firstOne = -1;
+                int totalDigits = 0;
+                int significantBits = 0;
+                for (int i = 2; i < endExclusive; i++)
                 {
                     var c = text[i];
                     if (c == '.') continue;
-                    number <<= 1;
-                    number |= c == '0' ? 0U : 1U;
-                    digit++;
+                    totalDigits++;
+                    if (firstOne < 0)
+                    {
+                        if (c == '1')
+                        {
+                            firstOne = i;
+                            significantBits = 1;
+                        }
+                    }
+                    else
+                    {
+                        significantBits++;
+                    }
                 }
 
-                if (isFloat)
+                if (significantBits > ScriptBinaryExpression.MaxBigIntegerBits)
                 {
-                    literal.Value = (float)number * (float)Math.Pow(2, exponent - digit);
+                    LogIntegerTooLarge();
+                }
+                else if (firstOne < 0)
+                {
+                    literal.Value = isFloat ? (object)0.0f : 0.0d;
                 }
                 else
                 {
-                    literal.Value = (double)number * Math.Pow(2, exponent - digit);
+                    var number = ParseUnsignedBinaryBigInteger(text, firstOne, endExclusive, skipDot: true);
+                    if (isFloat)
+                    {
+                        literal.Value = (float)number * (float)Math.Pow(2, exponent - totalDigits);
+                    }
+                    else
+                    {
+                        literal.Value = (double)number * Math.Pow(2, exponent - totalDigits);
+                    }
                 }
             }
             else
             {
-                var number = BigInteger.Zero;
-                for (int i = 2; i < text.Length; i++)
+                int firstOne = 2;
+                while (firstOne < text.Length && text[firstOne] == '0')
                 {
-                    var c = text[i];
-                    number <<= 1;
-                    number |= c == '0' ? 0U : 1U;
+                    firstOne++;
                 }
 
-                if (number <= uint.MaxValue)
+                long bitLength = text.Length - firstOne;
+                if (bitLength > ScriptBinaryExpression.MaxBigIntegerBits)
                 {
-                    if (isUnsigned)
+                    LogIntegerTooLarge();
+                }
+                else if (bitLength <= 64)
+                {
+                    ulong number = 0;
+                    for (int i = firstOne; i < text.Length; i++)
                     {
-                        literal.Value = (long) (uint) number;
+                        number = (number << 1) | (text[i] == '0' ? 0UL : 1UL);
+                    }
+
+                    if (number <= uint.MaxValue)
+                    {
+                        if (isUnsigned)
+                        {
+                            literal.Value = (long)(uint)number;
+                        }
+                        else
+                        {
+                            literal.Value = unchecked((int)(uint)number);
+                        }
                     }
                     else
                     {
-                        literal.Value = unchecked((int) (uint) number);
-                    }
-                }
-                else if (number <= ulong.MaxValue)
-                {
-                    if (isUnsigned)
-                    {
-                        literal.Value = number;
-                    }
-
-                    if (literal.Value is null)
-                    {
-                        literal.Value = unchecked((long) (ulong) number);
+                        literal.Value = isUnsigned ? (object)new BigInteger(number) : unchecked((long)number);
                     }
                 }
                 else
                 {
-                    literal.Value = number;
+                    literal.Value = ParseUnsignedBinaryBigInteger(text, firstOne, text.Length, skipDot: false);
                 }
             }
 

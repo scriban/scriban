@@ -22,8 +22,8 @@ namespace Scriban.Functions
 #endif
     class HtmlFunctions : ScriptObject
     {
-        // From https://stackoverflow.com/a/17668453/1356325
-        private const string RegexMatchHtml = @"<script.*?</script>|<!--.*?-->|<style.*?</style>|<(?:[^>=]|='[^']*'|=""[^""]*""|=[^'""][^\s>]*)*>";
+        // From https://stackoverflow.com/a/17668453/1356325 (with atomic groups to prevent catastrophic backtracking)
+        private const string RegexMatchHtml = @"<script.*?</script>|<!--.*?-->|<style.*?</style>|<(?>(?:(?>[^>=]+)|='[^']*'|=""[^""]*""|(?>=[^'""][^\s>]*))*)>";
 
         /// <summary>
         /// Removes any HTML tags from the input string
@@ -49,6 +49,7 @@ namespace Scriban.Functions
             {
                 return text;
             }
+            context.CheckAbort();
             // The static Regex.Replace uses the Regex cache instead of parsing the pattern on every call.
             return Regex.Replace(text, RegexMatchHtml, string.Empty, RegexOptions.IgnoreCase|RegexOptions.Singleline, context.RegexTimeOut);
         }

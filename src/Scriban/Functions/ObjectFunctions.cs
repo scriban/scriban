@@ -213,11 +213,14 @@ namespace Scriban.Functions
             format = format ?? string.Empty;
             if (!(value is IFormattable formattable))
             {
-                throw new ScriptRuntimeException(span, $"Unexpected `{value}`. Must be a formattable object");
+                throw new ScriptRuntimeException(span, $"Unexpected `{context.ObjectToString(value)}`. Must be a formattable object");
             }
 
             StringFunctions.VerifyFormatPrecision(context, format);
-            return formattable.ToString(format, culture is not null ? MathFunctions.GetFormatCulture(culture) : context.CurrentCulture);
+            var formatCulture = culture is not null ? MathFunctions.GetFormatCulture(culture) : null;
+            return value is ScriptObject scriptObject
+                ? context.FormatScriptObject(scriptObject, format, formatCulture)
+                : formattable.ToString(format, formatCulture ?? context.CurrentCulture);
         }
 
         /// <summary>

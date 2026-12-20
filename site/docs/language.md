@@ -352,8 +352,10 @@ A number in scriban `{{ "{{" }} 100 {{ "}}" }}` is similar to a javascript numbe
 
 - Integers: `100`, `1e3`
   - Hexadecimal integers: `0x1ef` and unsigned `0x80000000u`
+  - Binary integers: `0b1010` and unsigned `0b1010u`
+  - Integer literals support up to 1,048,640 bits of magnitude.
 - Floats: `100.0`, `1.0e3`, `1.0e-3`
-  - 32-bit floats: `100.0f`
+  - 32-bit floats: `100.0f`, `0b0.0f`
   - 64-bit floats: `100.0d`
   - 128-bit decimals: `100.0m` 
 
