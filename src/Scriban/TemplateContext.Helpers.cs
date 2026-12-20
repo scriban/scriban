@@ -61,21 +61,31 @@ namespace Scriban
 
         public virtual IList? ToList(SourceSpan span, object? value)
         {
+            CheckAbort();
             if (value is null)
             {
                 return null;
             }
 
-            if (value is IList)
+            if (value is IList list && value is not ScriptRange)
             {
-                return (IList) value;
+                return list;
             }
             var iterator = value as IEnumerable;
             if (iterator is null)
             {
                 throw new ScriptRuntimeException(span, $"Unexpected list value. Expecting an array, list or iterator. Unable to convert to a list.");
             }
-            return new ScriptArray(iterator);
+
+            var result = new ScriptArray();
+            using var loopScope = EnterLoopScope();
+            var loopType = iterator is System.Linq.IQueryable ? LoopType.Queryable : LoopType.Default;
+            foreach (var item in iterator)
+            {
+                StepLoop(span, loopType);
+                result.Add(item);
+            }
+            return result;
         }
 
         private int _objectToStringLevel;

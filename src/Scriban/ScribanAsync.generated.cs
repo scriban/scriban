@@ -138,6 +138,7 @@ namespace Scriban
             }
 
             var context = LexerOptions.Lang == ScriptLang.Liquid ? new LiquidTemplateContext() : new TemplateContext();
+            context.DisableBuiltinSnapshot();
             context.EnableOutput = false;
             context.MemberRenamer = memberRenamer ?? StandardMemberRenamer.Default;
             context.MemberFilter = memberFilter;
@@ -212,6 +213,7 @@ namespace Scriban
             }
 
             var context = LexerOptions.Lang == ScriptLang.Liquid ? new LiquidTemplateContext() : new TemplateContext();
+            context.DisableBuiltinSnapshot();
             context.MemberRenamer = memberRenamer ?? StandardMemberRenamer.Default;
             context.MemberFilter = memberFilter;
             context.PushGlobal(scriptObject);
@@ -270,6 +272,7 @@ namespace Scriban
         public virtual async ValueTask<object?> EvaluateAsync(ScriptNode? scriptNode, bool aliasReturnedFunction)
         {
             if (scriptNode is null) return null;
+            EnsureBuiltinSnapshot();
 
             var previousFunctionCallState = _isFunctionCallDisabled;
             var previousLevel = _getOrSetValueLevel;
@@ -1239,11 +1242,10 @@ namespace Scriban.Syntax
                 //int startIndex = 0;
                 int limit = -1;
                 int continueIndex = 0;
-                if (NamedArguments is not null)
+                if (NamedArguments is not null && NamedArguments.Count > 0)
                 {
                     bool reversed = false;
                     int offset = 0;
-                    var listTyped = System.Linq.Enumerable.Cast<object>(list);
                     foreach (var option in NamedArguments)
                     {
                         var optionName = option.Name?.Name;
@@ -1271,20 +1273,18 @@ namespace Scriban.Syntax
 
                     if (offset > 0)
                     {
-                        listTyped = System.Linq.Enumerable.Skip(listTyped, offset);
+                        list = SkipIterator(context, Span, list, offset, loopType);
                     }
 
                     if (reversed)
                     {
-                        listTyped = System.Linq.Enumerable.Reverse(listTyped);
+                        list = ReverseIterator(context, Span, list, loopType);
                     }
 
-                    if (limit > 0)
+                    if (limit >= 0)
                     {
-                        listTyped = System.Linq.Enumerable.Take(listTyped, limit);
+                        list = TakeIterator(list, limit);
                     }
-
-                    list = listTyped;
                 }
 
                 bool isFirst = true;
@@ -1293,44 +1293,51 @@ namespace Scriban.Syntax
                 var loopState = CreateLoopState();
                 context.SetLoopVariable(GetLoopVariable(context), loopState);
                 var it = list.GetEnumerator();
-                loopState.SetEnumerable(list, it);
+                loopState.SetEnumerable(list, it, context, Span, loopType);
                 bool enteredLoop = false;
-                if (it.MoveNext())
+                try
                 {
-                    enteredLoop = true;
-                    while (true)
+                    if (it.MoveNext())
                     {
-                        if (!context.StepLoop(this, loopType))
+                        enteredLoop = true;
+                        while (true)
                         {
-                            return null;
-                        }
+                            if (!context.StepLoop(this, loopType))
+                            {
+                                return null;
+                            }
 
-                        loopState.ResetLast();
-                        // We update on next run on previous value (in order to handle last)
-                        var value = it.Current;
-                        loopState.Index = index;
-                        loopState.ValueChanged = isFirst || !Equals(previousValue, value);
-                        if (variable is ScriptVariable loopVariable)
-                        {
-                            context.SetLoopVariable(loopVariable, value);
-                        }
-                        else
-                        {
-                            await context.SetValueAsync(variable, value).ConfigureAwait(false);
-                        }
+                            loopState.ResetLast();
+                            // We update on next run on previous value (in order to handle last)
+                            var value = it.Current;
+                            loopState.Index = index;
+                            loopState.ValueChanged = isFirst || !Equals(previousValue, value);
+                            if (variable is ScriptVariable loopVariable)
+                            {
+                                context.SetLoopVariable(loopVariable, value);
+                            }
+                            else
+                            {
+                                await context.SetValueAsync(variable, value).ConfigureAwait(false);
+                            }
 
-                        loopResult = await LoopItemAsync(context, loopState).ConfigureAwait(false);
-                        var isLast = loopState.MoveNextAndIsLast();
-                        if (!ContinueLoop(context) || isLast)
-                        {
-                            break;
-                        }
+                            loopResult = await LoopItemAsync(context, loopState).ConfigureAwait(false);
+                            var isLast = loopState.MoveNextAndIsLast();
+                            if (!ContinueLoop(context) || isLast)
+                            {
+                                break;
+                            }
 
-                        previousValue = value;
-                        isFirst = false;
-                        index++;
-                        continueIndex++;
+                            previousValue = value;
+                            isFirst = false;
+                            index++;
+                            continueIndex++;
+                        }
                     }
+                }
+                finally
+                {
+                    (it as IDisposable)?.Dispose();
                 }
 
                 await AfterLoopAsync(context).ConfigureAwait(false);
@@ -1391,7 +1398,6 @@ namespace Scriban.Syntax
             bool hasParams = HasParameters;
             var functionVariables = hasParams ? new ScriptObject() : null;
             context.PushFunction(functionVariables, !IsAnonymous);
-
             try
             {
                 if (NameOrDoToken is ScriptVariableLocal localVariable)
@@ -1763,6 +1769,7 @@ namespace Scriban.Syntax
             ulong argMask = 0;
             var parameterCount = function.ParameterCount;
             var callerSpan = callerContext?.Span ?? context.CurrentSpan;
+            using var expansionScope = GetExpansionScope(context, arguments);
             for (var argIndex = 0; argIndex < arguments.Count; argIndex++)
             {
                 var argument = arguments[argIndex];
@@ -1818,8 +1825,11 @@ namespace Scriban.Syntax
                     var valueEnumerator = value as IEnumerable;
                     if (valueEnumerator is not null)
                     {
+                        context.CheckAbort();
+                        var loopType = valueEnumerator is System.Linq.IQueryable ? TemplateContext.LoopType.Queryable : TemplateContext.LoopType.Default;
                         foreach (var subValue in valueEnumerator)
                         {
+                            context.StepLoop(callerSpan, loopType);
                             var paramType = function.GetParameterInfo(argumentValues.Count).ParameterType;
                             var newValue = context.ToObject(callerSpan, subValue, paramType);
                             SetArgumentValue(index, newValue, function, ref argMask, argumentValues, parameterCount);
@@ -2807,12 +2817,34 @@ namespace Scriban.Syntax
                     throw new ScriptRuntimeException(target.Span, $"Expecting a direct function instead of the expression `{target}/{targetPrettyName?.TypeName ?? "unknown"}`");
                 }
 
+                var previousCount = context.BlockDelegates.Count;
                 context.BlockDelegates.Push(body);
-                return await ScriptFunctionCall.CallAsync(context, this, parameterLessFunction, false, null).ConfigureAwait(false);
+                try
+                {
+                    return await ScriptFunctionCall.CallAsync(context, this, parameterLessFunction, false, null).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (context.BlockDelegates.Count > previousCount && ReferenceEquals(context.BlockDelegates.Peek(), body))
+                    {
+                        context.BlockDelegates.Pop();
+                    }
+                }
             }
 
+            var previousBlockCount = context.BlockDelegates.Count;
             context.BlockDelegates.Push(body);
-            return await context.EvaluateAsync(functionCall).ConfigureAwait(false);
+            try
+            {
+                return await context.EvaluateAsync(functionCall).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (context.BlockDelegates.Count > previousBlockCount && ReferenceEquals(context.BlockDelegates.Peek(), body))
+                {
+                    context.BlockDelegates.Pop();
+                }
+            }
         }
     }
 }

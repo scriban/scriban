@@ -909,7 +909,37 @@ namespace Scriban.Functions
             }
             else
             {
-                realList = realList.OrderBy(item => GetSortValue(context, span, item, sortMember), comparer).ToList();
+                string[]? pathMembers = null;
+                var hasDot = sortMember.IndexOf('.') >= 0;
+                // OrderBy may skip key selection for a singleton. Check its path too.
+                if (realList.Count == 1)
+                {
+                    GetSortKey(realList[0]);
+                }
+                else
+                {
+                    realList = realList.OrderBy(GetSortKey, comparer).ToList();
+                }
+
+                object? GetSortKey(object? item)
+                {
+                    context.StepLoop(span, loopType);
+                    if (TryGetSortValue(context, span, item, sortMember, out var value))
+                    {
+                        return value;
+                    }
+
+                    if (hasDot)
+                    {
+                        pathMembers ??= SplitSortPath(context, span, sortMember, loopType);
+                        if (TryGetSortValueByPath(context, span, item, pathMembers, loopType, out value))
+                        {
+                            return value;
+                        }
+                    }
+
+                    return null;
+                }
             }
 
             return new ScriptArray(realList);
@@ -1035,19 +1065,24 @@ namespace Scriban.Functions
             }
         }
 
-        private static object? GetSortValue(TemplateContext context, SourceSpan span, object? target, string member)
+        private static string[] SplitSortPath(TemplateContext context, SourceSpan span, string sortMember, TemplateContext.LoopType loopType)
         {
-            if (TryGetSortValue(context, span, target, member, out var value))
+            var recursionLimit = context.ObjectRecursionLimit;
+            // Charge the split before allocating, even if lookup stops at a missing member.
+            var segments = 1;
+            var index = -1;
+            context.StepLoop(span, loopType);
+            while ((index = sortMember.IndexOf('.', index + 1)) >= 0)
             {
-                return value;
+                segments++;
+                if (recursionLimit > 0 && segments > recursionLimit)
+                {
+                    throw new ScriptRuntimeException(span, $"Sort member path exceeds ObjectRecursionLimit `{recursionLimit}`.");
+                }
+                context.StepLoop(span, loopType);
             }
 
-            if (member.IndexOf('.') >= 0 && TryGetSortValueByPath(context, span, target, member.Split('.'), out value))
-            {
-                return value;
-            }
-
-            return null;
+            return sortMember.Split('.');
         }
 
         private static bool TryGetSortValue(TemplateContext context, SourceSpan span, object? target, string member, out object? value)
@@ -1068,12 +1103,13 @@ namespace Scriban.Functions
             return context.TryGetMember?.Invoke(context, span, target, member, out value) ?? false;
         }
 
-        private static bool TryGetSortValueByPath(TemplateContext context, SourceSpan span, object? target, string[] pathMembers, out object? value)
+        private static bool TryGetSortValueByPath(TemplateContext context, SourceSpan span, object? target, string[] pathMembers, TemplateContext.LoopType loopType, out object? value)
         {
             value = target;
 
             foreach (var pathMember in pathMembers)
             {
+                context.StepLoop(span, loopType);
                 if (value is null || !TryGetSortValue(context, span, value, pathMember, out value))
                 {
                     value = null;

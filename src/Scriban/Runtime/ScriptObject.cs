@@ -18,6 +18,13 @@ using Scriban.Parsing;
 
 namespace Scriban.Runtime
 {
+    // Snapshot the storage of each builtin separately so Reset preserves references,
+    // including cycles, host aliases, and delegates bound to a particular instance.
+    internal interface IBuiltinSnapshotSource
+    {
+        Action? CaptureSnapshot(Stack<IBuiltinSnapshotSource> pending);
+    }
+
     /// <summary>
     /// Base runtime object used to store properties.
     /// </summary>
@@ -27,9 +34,21 @@ namespace Scriban.Runtime
 #else
     internal
 #endif
-    partial class ScriptObject : IDictionary<string, object?>, IEnumerable, IScriptObject, IDictionary, IFormattable
+    partial class ScriptObject : IDictionary<string, object?>, IEnumerable, IScriptObject, IDictionary, IFormattable, IBuiltinSnapshotSource
     {
         internal Dictionary<string, InternalValue> Store { get; private set; }
+
+        Action? IBuiltinSnapshotSource.CaptureSnapshot(Stack<IBuiltinSnapshotSource> pending)
+        {
+            foreach (var member in Store.Values)
+            {
+                if (member.Value is IBuiltinSnapshotSource child) pending.Push(child);
+            }
+
+            if (IsReadOnly) return null;
+            var saved = new Dictionary<string, InternalValue>(Store, Store.Comparer);
+            return () => Store = saved;
+        }
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ScriptObject"/> class.

@@ -59,6 +59,12 @@ if (encoded != "\"x\"|YWJjZA==|&amp;|a%20b|a%20b|a<br />\n")
     throw new InvalidOperationException("Guarded encoding builtin failed.");
 }
 
+if (Template.Parse("{{ 'a,b' | string.split ',' | array.size }}").Render(new TemplateContext()) != "2" ||
+    Template.ParseLiquid("{{ 'a,b' | split: ',' | size }}").Render(new LiquidTemplateContext()) != "2")
+{
+    throw new InvalidOperationException("Guarded split builtin failed.");
+}
+
 // 7. ValueEncoder, string.raw, capture, and opaque ScriptRawString member access without reflection.
 var encoderContext = new TemplateContext { ValueEncoder = System.Net.WebUtility.HtmlEncode };
 encoderContext.PushGlobal(new ScriptObject { ["name"] = "<b>" });

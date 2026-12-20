@@ -63,12 +63,34 @@ namespace Scriban.Syntax
                     throw new ScriptRuntimeException(target.Span, $"Expecting a direct function instead of the expression `{target}/{targetPrettyName?.TypeName ?? "unknown"}`");
                 }
 
+                var previousCount = context.BlockDelegates.Count;
                 context.BlockDelegates.Push(body);
-                return ScriptFunctionCall.Call(context, this, parameterLessFunction, false, null);
+                try
+                {
+                    return ScriptFunctionCall.Call(context, this, parameterLessFunction, false, null);
+                }
+                finally
+                {
+                    if (context.BlockDelegates.Count > previousCount && ReferenceEquals(context.BlockDelegates.Peek(), body))
+                    {
+                        context.BlockDelegates.Pop();
+                    }
+                }
             }
 
+            var previousBlockCount = context.BlockDelegates.Count;
             context.BlockDelegates.Push(body);
-            return context.Evaluate(functionCall);
+            try
+            {
+                return context.Evaluate(functionCall);
+            }
+            finally
+            {
+                if (context.BlockDelegates.Count > previousBlockCount && ReferenceEquals(context.BlockDelegates.Peek(), body))
+                {
+                    context.BlockDelegates.Pop();
+                }
+            }
         }
 
         public override void PrintTo(ScriptPrinter printer)

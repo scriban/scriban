@@ -30,13 +30,31 @@ namespace Scriban.Runtime
 #else
     internal
 #endif
-    class ScriptArray<T> : IList<T>, IList, IScriptObject, IScriptCustomBinaryOperation, IScriptTransformable
+    class ScriptArray<T> : IList<T>, IList, IScriptObject, IScriptCustomBinaryOperation, IScriptTransformable, IBuiltinSnapshotSource
     {
         private List<T> _values;
         private bool _isReadOnly;
 
         // Attached ScriptObject is only created if needed
         private ScriptObject? _script;
+
+        Action? IBuiltinSnapshotSource.CaptureSnapshot(Stack<IBuiltinSnapshotSource> pending)
+        {
+            var script = _script;
+            if (script is not null) pending.Push(script);
+            foreach (var item in _values)
+            {
+                if (item is IBuiltinSnapshotSource child) pending.Push(child);
+            }
+
+            if (IsReadOnly) return null;
+            var saved = new List<T>(_values);
+            return () =>
+            {
+                _values = saved;
+                _script = script;
+            };
+        }
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ScriptArray"/> class.
@@ -380,9 +398,26 @@ namespace Scriban.Runtime
 
         public bool TryEvaluate(TemplateContext context, SourceSpan span, ScriptBinaryOperator op, SourceSpan leftSpan, object? leftValue, SourceSpan rightSpan, object? rightValue, out object? result)
         {
+            context.CheckAbort();
             result = null;
-            var leftArray = TryGetArray(leftValue);
-            var rightArray = TryGetArray(rightValue);
+            ScriptArray<T>? leftArray = null;
+            ScriptArray<T>? rightArray = null;
+            switch (op)
+            {
+                case ScriptBinaryOperator.ShiftLeft:
+                case ScriptBinaryOperator.Divide:
+                case ScriptBinaryOperator.DivideRound:
+                case ScriptBinaryOperator.Modulus:
+                    leftArray = TryGetArray(context, leftSpan, leftValue);
+                    break;
+                case ScriptBinaryOperator.ShiftRight:
+                    rightArray = TryGetArray(context, rightSpan, rightValue);
+                    break;
+                default:
+                    leftArray = TryGetArray(context, leftSpan, leftValue);
+                    rightArray = TryGetArray(context, rightSpan, rightValue);
+                    break;
+            }
             int intModifier = 0;
             var intSpan = leftSpan;
 
@@ -468,22 +503,65 @@ namespace Scriban.Runtime
             switch (op)
             {
                 case ScriptBinaryOperator.BinaryOr:
+                {
                     if (leftArray is null || rightArray is null)
                     {
                         throw new ScriptRuntimeException(span, $"The operator `{op.ToText()}` requires array operands.");
                     }
 
-                    result = new ScriptArray<T>(leftArray.Union(rightArray));
+                    using var loopScope = context.EnterLoopScope();
+                    var seen = new HashSet<T>();
+                    var union = new ScriptArray<T>();
+                    foreach (var item in leftArray)
+                    {
+                        context.StepLoop(span);
+                        if (seen.Add(item))
+                        {
+                            union.Add(item);
+                        }
+                    }
+
+                    foreach (var item in rightArray)
+                    {
+                        context.StepLoop(span);
+                        if (seen.Add(item))
+                        {
+                            union.Add(item);
+                        }
+                    }
+
+                    result = union;
                     return true;
+                }
 
                 case ScriptBinaryOperator.BinaryAnd:
+                {
                     if (leftArray is null || rightArray is null)
                     {
                         throw new ScriptRuntimeException(span, $"The operator `{op.ToText()}` requires array operands.");
                     }
 
-                    result = new ScriptArray<T>(leftArray.Intersect(rightArray));
+                    using var loopScope = context.EnterLoopScope();
+                    var rightSet = new HashSet<T>();
+                    foreach (var item in rightArray)
+                    {
+                        context.StepLoop(span);
+                        rightSet.Add(item);
+                    }
+
+                    var intersect = new ScriptArray<T>();
+                    foreach (var item in leftArray)
+                    {
+                        context.StepLoop(span);
+                        if (rightSet.Remove(item))
+                        {
+                            intersect.Add(item);
+                        }
+                    }
+
+                    result = intersect;
                     return true;
+                }
 
                 case ScriptBinaryOperator.Add:
                     if (leftArray is null || rightArray is null)
@@ -491,7 +569,7 @@ namespace Scriban.Runtime
                         throw new ScriptRuntimeException(span, $"The operator `{op.ToText()}` requires array operands.");
                     }
 
-                    result = ArrayFunctions.Concat(leftArray, rightArray);
+                    result = ArrayFunctions.Concat(context, span, leftArray, rightArray);
                     return true;
 
                 case ScriptBinaryOperator.CompareEqual:
@@ -558,9 +636,13 @@ namespace Scriban.Runtime
                     if (intModifier == 0) throw new ScriptRuntimeException(intSpan, "Cannot divide by 0");
 
                     var newLength = array.Count / intModifier;
+                    using var loopScope = context.EnterLoopScope();
+                    context.StepLoop(span, newLength);
+
                     var newArray = new ScriptArray<T>(newLength);
                     for (int i = 0; i < newLength; i++)
                     {
+                        context.CheckAbort();
                         newArray.Add(array[i]);
                     }
 
@@ -578,13 +660,16 @@ namespace Scriban.Runtime
                     }
                     if (intModifier == 0) throw new ScriptRuntimeException(intSpan, "Cannot divide by 0");
 
-                    var newArray = new ScriptArray<T>(array.Count);
-                    for (int i = 0; i < array.Count; i++)
+                    using var loopScope = context.EnterLoopScope();
+                    var count = array.Count;
+                    context.StepLoop(span, count);
+
+                    var resultCapacity = count == 0 ? 0 : ((count - 1) / intModifier) + 1;
+                    var newArray = new ScriptArray<T>(resultCapacity);
+                    for (long i = 0; i < count; i += intModifier)
                     {
-                        if ((i % intModifier) == 0)
-                        {
-                            newArray.Add(array[i]);
-                        }
+                        context.CheckAbort();
+                        newArray.Add(array[(int)i]);
                     }
 
                     result = newArray;
@@ -592,44 +677,53 @@ namespace Scriban.Runtime
                 }
 
                 case ScriptBinaryOperator.ShiftLeft:
+                {
                     if (leftArray is null)
                     {
                         throw new ScriptRuntimeException(leftSpan, "Expecting an array for the left argument.");
                     }
 
-                    var newLeft = new ScriptArray<T>(leftArray);
+                    using var loopScope = context.EnterLoopScope();
+                    context.StepLoop(span, (long)leftArray.Count + 1);
+                    var newLeft = new ScriptArray<T>(leftArray.Count + 1);
+                    newLeft._values.AddRange(leftArray._values);
                     ((IList)newLeft._values).Add(typeof(T) == typeof(object) ? ConvertValue(rightValue) : context.ToObject<T>(rightSpan, rightValue));
                     result = newLeft;
                     return true;
+                }
 
                 case ScriptBinaryOperator.ShiftRight:
+                {
                     if (rightArray is null)
                     {
                         throw new ScriptRuntimeException(rightSpan, "Expecting an array for the right argument.");
                     }
 
-                    var newRight = new ScriptArray<T>(rightArray);
-                    ((IList)newRight._values).Insert(0, typeof(T) == typeof(object) ? ConvertValue(leftValue) : context.ToObject<T>(leftSpan, leftValue));
+                    using var loopScope = context.EnterLoopScope();
+                    context.StepLoop(span, (long)rightArray.Count + 1);
+                    var newRight = new ScriptArray<T>(rightArray.Count + 1);
+                    ((IList)newRight._values).Add(typeof(T) == typeof(object) ? ConvertValue(leftValue) : context.ToObject<T>(leftSpan, leftValue));
+                    newRight._values.AddRange(rightArray._values);
                     result = newRight;
                     return true;
+                }
             }
 
             return false;
         }
 
-        private static ScriptArray<T>? TryGetArray(object? rightValue)
+        private static ScriptArray<T>? TryGetArray(TemplateContext context, SourceSpan span, object? rightValue)
         {
             var rightArray = rightValue as ScriptArray<T>;
-            if (rightArray is null)
+            if (rightArray is null && rightValue is IEnumerable enumerable && !(rightValue is string))
             {
-                var list = rightValue as IList;
-                if (list is not null)
+                rightArray = new ScriptArray<T>();
+                using var loopScope = context.EnterLoopScope();
+                var loopType = enumerable is IQueryable ? TemplateContext.LoopType.Queryable : TemplateContext.LoopType.Default;
+                foreach (var item in enumerable)
                 {
-                    rightArray = new ScriptArray<T>(list);
-                }
-                else if (rightValue is IEnumerable enumerable && !(rightValue is string))
-                {
-                    rightArray = new ScriptArray<T>(enumerable);
+                    context.StepLoop(span, loopType);
+                    ((IList)rightArray._values).Add(ConvertValue(item));
                 }
             }
             return rightArray;

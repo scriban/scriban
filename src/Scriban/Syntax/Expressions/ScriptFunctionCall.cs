@@ -455,12 +455,27 @@ namespace Scriban.Syntax
             return result;
         }
 
+        private static TemplateContext.LoopScope? GetExpansionScope(TemplateContext context, IReadOnlyList<ScriptExpression> arguments)
+        {
+            // All expansions contribute to one argument array. Ordinary calls should
+            // not combine the budgets of otherwise independent argument expressions.
+            for (var i = 0; i < arguments.Count; i++)
+            {
+                if (arguments[i] is ScriptUnaryExpression { Operator: ScriptUnaryOperator.FunctionParametersExpand })
+                {
+                    return context.EnterLoopScope();
+                }
+            }
+            return null;
+        }
+
         private static ulong ProcessArguments(TemplateContext context, ScriptNode? callerContext, IReadOnlyList<ScriptExpression> arguments, IScriptCustomFunction function, ScriptFunction? scriptFunction, ScriptArray argumentValues)
         {
             ulong argMask = 0;
             var parameterCount = function.ParameterCount;
             var callerSpan = callerContext?.Span ?? context.CurrentSpan;
 
+            using var expansionScope = GetExpansionScope(context, arguments);
             for (var argIndex = 0; argIndex < arguments.Count; argIndex++)
             {
                 var argument = arguments[argIndex];
@@ -518,8 +533,11 @@ namespace Scriban.Syntax
                     var valueEnumerator = value as IEnumerable;
                     if (valueEnumerator is not null)
                     {
+                        context.CheckAbort();
+                        var loopType = valueEnumerator is System.Linq.IQueryable ? TemplateContext.LoopType.Queryable : TemplateContext.LoopType.Default;
                         foreach (var subValue in valueEnumerator)
                         {
+                            context.StepLoop(callerSpan, loopType);
                             var paramType = function.GetParameterInfo(argumentValues.Count).ParameterType;
                             var newValue = context.ToObject(callerSpan, subValue, paramType);
 

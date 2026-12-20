@@ -5,8 +5,10 @@
 #nullable enable
 
 using System.Collections;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using System;
+using Scriban.Parsing;
 
 namespace Scriban.Syntax
 {
@@ -123,22 +125,20 @@ namespace Scriban.Syntax
                 //int startIndex = 0;
                 int limit = -1;
                 int continueIndex = 0;
-                if (NamedArguments is not null)
+                if (NamedArguments is not null && NamedArguments.Count > 0)
                 {
                     bool reversed = false;
                     int offset = 0;
 
-                    var listTyped = System.Linq.Enumerable.Cast<object>(list);
                     foreach (var option in NamedArguments)
                     {
                         var optionName = option.Name?.Name;
                         switch (optionName)
                         {
                             case "offset":
-
-                            if (option.Value is null) throw new ScriptRuntimeException(option.Span, "Invalid `offset` argument. Value is required.");
-                            offset = context.ToInt(option.Value.Span, context.Evaluate(option.Value));
-                            continueIndex = offset;
+                                if (option.Value is null) throw new ScriptRuntimeException(option.Span, "Invalid `offset` argument. Value is required.");
+                                offset = context.ToInt(option.Value.Span, context.Evaluate(option.Value));
+                                continueIndex = offset;
                                 break;
                             case "reversed":
                                 reversed = true;
@@ -155,20 +155,18 @@ namespace Scriban.Syntax
 
                     if (offset > 0)
                     {
-                        listTyped = System.Linq.Enumerable.Skip(listTyped, offset);
+                        list = SkipIterator(context, Span, list, offset, loopType);
                     }
 
                     if (reversed)
                     {
-                        listTyped = System.Linq.Enumerable.Reverse(listTyped);
+                        list = ReverseIterator(context, Span, list, loopType);
                     }
 
-                    if (limit > 0)
+                    if (limit >= 0)
                     {
-                        listTyped = System.Linq.Enumerable.Take(listTyped, limit);
+                        list = TakeIterator(list, limit);
                     }
-
-                    list = listTyped;
                 }
 
                 bool isFirst = true;
@@ -178,48 +176,55 @@ namespace Scriban.Syntax
                 var loopState = CreateLoopState();
                 context.SetLoopVariable(GetLoopVariable(context), loopState);
                 var it = list.GetEnumerator();
-                loopState.SetEnumerable(list, it);
+                loopState.SetEnumerable(list, it, context, Span, loopType);
 
                 bool enteredLoop = false;
-                if (it.MoveNext())
+                try
                 {
-                    enteredLoop = true;
-                    while (true)
+                    if (it.MoveNext())
                     {
-                        if (!context.StepLoop(this, loopType))
+                        enteredLoop = true;
+                        while (true)
                         {
-                            return null;
+                            if (!context.StepLoop(this, loopType))
+                            {
+                                return null;
+                            }
+
+                            loopState.ResetLast();
+
+                            // We update on next run on previous value (in order to handle last)
+                            var value = it.Current;
+                            loopState.Index = index;
+                            loopState.ValueChanged = isFirst || !Equals(previousValue, value);
+
+                            if (variable is ScriptVariable loopVariable)
+                            {
+                                context.SetLoopVariable(loopVariable, value);
+                            }
+                            else
+                            {
+                                context.SetValue(variable, value);
+                            }
+
+                            loopResult = LoopItem(context, loopState);
+
+                            var isLast = loopState.MoveNextAndIsLast();
+                            if (!ContinueLoop(context) || isLast)
+                            {
+                                break;
+                            }
+
+                            previousValue = value;
+                            isFirst = false;
+                            index++;
+                            continueIndex++;
                         }
-
-                        loopState.ResetLast();
-
-                        // We update on next run on previous value (in order to handle last)
-                        var value = it.Current;
-                        loopState.Index = index;
-                        loopState.ValueChanged = isFirst || !Equals(previousValue, value);
-
-                        if (variable is ScriptVariable loopVariable)
-                        {
-                            context.SetLoopVariable(loopVariable, value);
-                        }
-                        else
-                        {
-                            context.SetValue(variable, value);
-                        }
-
-                        loopResult = LoopItem(context, loopState);
-
-                        var isLast = loopState.MoveNextAndIsLast();
-                        if (!ContinueLoop(context) || isLast)
-                        {
-                            break;
-                        }
-
-                        previousValue = value;
-                        isFirst = false;
-                        index++;
-                        continueIndex++;
                     }
+                }
+                finally
+                {
+                    (it as IDisposable)?.Dispose();
                 }
                 AfterLoop(context);
 
@@ -242,6 +247,53 @@ namespace Scriban.Syntax
                 }
 
             return null;
+        }
+
+        private static IEnumerable SkipIterator(TemplateContext context, SourceSpan span, IEnumerable list, int offset, TemplateContext.LoopType loopType)
+        {
+            using var loopScope = context.EnterLoopScope();
+            var remaining = offset;
+            foreach (var item in list)
+            {
+                if (remaining > 0)
+                {
+                    context.StepLoop(span, loopType);
+                    remaining--;
+                    continue;
+                }
+
+                yield return item;
+            }
+        }
+
+        private static IEnumerable ReverseIterator(TemplateContext context, SourceSpan span, IEnumerable list, TemplateContext.LoopType loopType)
+        {
+            var items = new List<object?>();
+            using var loopScope = context.EnterLoopScope();
+            foreach (var item in list)
+            {
+                context.StepLoop(span, loopType);
+                items.Add(item);
+            }
+
+            for (var i = items.Count - 1; i >= 0; i--)
+            {
+                yield return items[i];
+            }
+        }
+
+        private static IEnumerable TakeIterator(IEnumerable list, int limit)
+        {
+            if (limit == 0) yield break;
+
+            foreach (var item in list)
+            {
+                yield return item;
+                if (--limit == 0)
+                {
+                    break;
+                }
+            }
         }
 
         public override void PrintTo(ScriptPrinter printer)

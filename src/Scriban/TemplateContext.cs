@@ -70,6 +70,8 @@ namespace Scriban
         private ScriptPipeArguments? _currentPipeArguments;
         private bool _previousTextWasNewLine;
         private readonly IEqualityComparer<string>? _keyComparer;
+        private List<Action>? _builtinSnapshot;
+        private bool _skipBuiltinSnapshot;
 
         internal bool AllowPipeArguments => _getOrSetValueLevel <= 1;
 
@@ -1006,6 +1008,7 @@ namespace Scriban
         public virtual object? Evaluate(ScriptNode? scriptNode, bool aliasReturnedFunction)
         {
             if (scriptNode is null) return null;
+            EnsureBuiltinSnapshot();
 
             var previousFunctionCallState = _isFunctionCallDisabled;
             var previousLevel = _getOrSetValueLevel;
@@ -1074,6 +1077,7 @@ namespace Scriban
         /// - Remove all global stored pushed via <see cref="PushGlobal"/> expect the builtin top level one.
         /// - Remove all cultures pushed via <see cref="PushCulture"/>.
         /// - Remove all source files pushed via <see cref="PushSourceFile"/>.
+        /// - Clears base local variables, pending block delegates, control-flow/indentation/loop/pipe/function execution state, and restores mutated builtin state.
         /// - Clears per-run builtin state, including array cycles and the random number generator. Host <see cref="Tags"/> are preserved.
         /// </remarks>
         public virtual void Reset()
@@ -1086,10 +1090,51 @@ namespace Scriban
             // Clear the output
             ((StringBuilderOutput)Output).Builder.Length = 0;
 
-            // We need to keep the builtins
-            while (GlobalCount > 1)
+            _loops.Clear();
+
+            while (_functionContexts.Count > 0)
             {
-                PopGlobal();
+                var functionContext = _functionContexts.Pop();
+                ClearLoopStores(functionContext);
+                if (functionContext.LocalObject is ScriptObject functionVariables)
+                {
+                    functionVariables.Clear();
+                }
+                functionContext.LocalObject = null;
+                functionContext.HideParentFunctionScopes = false;
+                _availableFunctionContexts.Push(functionContext);
+            }
+
+            // We need to keep the builtins
+            while (_globalContexts.Count > 1)
+            {
+                var globalContext = _globalContexts.Pop();
+                ClearLoopStores(globalContext);
+                globalContext.LocalObject = null;
+                _availableGlobalContexts.Push(globalContext);
+            }
+            if (_globalContexts.Count > 0)
+            {
+                ClearLoopStores(_globalContexts.Peek());
+            }
+
+            while (_localContexts.Count > 1)
+            {
+                var localContext = _localContexts.Pop();
+                ClearLoopStores(localContext);
+                if (localContext.LocalObject is ScriptObject localStore)
+                {
+                    localStore.Clear();
+                    _availableStores.Push(localStore);
+                }
+                localContext.LocalObject = null;
+                _availableLocalContexts.Push(localContext);
+            }
+            if (_localContexts.Count == 1)
+            {
+                _currentLocalContext = _localContexts.Peek();
+                ClearLoopStores(_currentLocalContext);
+                (_currentLocalContext.LocalObject as ScriptObject)?.Clear();
             }
 
             while (CultureCount > 0)
@@ -1102,10 +1147,74 @@ namespace Scriban
                 PopSourceFile();
             }
 
+            BlockDelegates.Clear();
+            ClearPipeArguments();
+            _caseValues.Clear();
+
+            _callDepth = 0;
+            _isFunctionCallDisabled = false;
+            _loopDepth = 0;
+            RangeEnumerationDepth = 0;
+            _loopStep = 0;
+            _getOrSetValueLevel = 0;
+            _objectToStringLevel = 0;
+            _currentToStringLength = 0;
+            _concatenationOperand = null;
+            _scriptObjectFormat = default;
+            _renderDepth = 0;
+            _objectCompareLevel = 0;
+
+            CurrentIndent = null;
+            _previousTextWasNewLine = false;
+            FlowState = ScriptFlowState.None;
+            TableRowColumns = 1;
+            CurrentNode = null;
+            IgnoreExceptionsWhileRewritingScientific = false;
+
+            if (_builtinSnapshot is not null)
+            {
+                foreach (var restore in _builtinSnapshot) restore();
+                _builtinSnapshot = null;
+            }
+
             CachedTemplates.Clear();
             _memberAccessors.Clear();
+            _listAccessors.Clear();
             BuiltinState.Clear();
             ResetOutputLimitTracking();
+        }
+
+        internal void DisableBuiltinSnapshot()
+        {
+            _skipBuiltinSnapshot = true;
+        }
+
+        private void EnsureBuiltinSnapshot()
+        {
+            if (_builtinSnapshot is not null || _skipBuiltinSnapshot) return;
+
+            var snapshot = new List<Action>();
+            var pending = new Stack<IBuiltinSnapshotSource>();
+            var visited = new HashSet<IBuiltinSnapshotSource>(ScriptObjectCloneContext.ObjectReferenceEqualityComparer.Default);
+            pending.Push(BuiltinObject);
+            while (pending.Count > 0)
+            {
+                var current = pending.Pop();
+                if (!visited.Add(current)) continue;
+                var restore = current.CaptureSnapshot(pending);
+                if (restore is not null) snapshot.Add(restore);
+            }
+            _builtinSnapshot = snapshot;
+        }
+
+        private void ClearLoopStores(VariableContext variableContext)
+        {
+            while (variableContext.Loops.Count > 0)
+            {
+                var store = variableContext.Loops.Pop();
+                store.Clear();
+                _availableStores.Push(store);
+            }
         }
 
         /// <summary>
@@ -1315,6 +1424,7 @@ namespace Scriban
             Debug.Assert(_loops.Count > 0);
             Debug.Assert(_loopDepth > 0);
 
+            CheckAbort();
             _loopStep++;
 
             int loopLimit;

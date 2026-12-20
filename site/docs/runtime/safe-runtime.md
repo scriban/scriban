@@ -238,10 +238,25 @@ text attributes such as `title`. It does not make a value safe in script, CSS, e
 unquoted attributes, or as a whole URL in `href` or `src`. Validate or encode values for their specific
 context. Templates themselves must be trusted: they can write literal markup or use `string.raw`.
 
+### How loop limits apply
+
+- Argument expansions (`^`) in a single function call share a loop budget.
+- `offset:` and `reversed` charge for items skipped or buffered. Counting a lazy sequence
+  for `for.length` or `for.rindex` also consumes the budget. `limit:0` skips enumeration.
+- `string.split` (Liquid `split`) counts delimiters even when empty entries are discarded.
+- `array.sort` looks for a literal member name before trying a dotted path. Splitting the
+  path once and resolving it for each item both consume iterations. `ObjectRecursionLimit`
+  bounds the number of path segments.
+
 ### Reusing a context
 
 Call `TemplateContext.Reset()` between independent uses of a pooled context on the same thread.
-It clears builtin-owned render state, including `array.cycle` group positions and the
+Reset clears local variables and pending blocks and restores the builtin `ScriptObject` and
+`ScriptArray` instances in place, including those nested under read-only objects. Configure
+these objects before the first evaluation of each run. Reset does not undo changes to arbitrary
+host objects or external state.
+
+Reset also clears builtin-owned render state, including `array.cycle` group positions and the
 `math.random` generator, so later renders do not inherit it and cycle group strings are not
 retained across resets. The public `Tags` dictionary is host-owned and remains unchanged;
 clear any per-request host entries yourself.

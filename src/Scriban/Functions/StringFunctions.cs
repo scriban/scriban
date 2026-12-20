@@ -6,11 +6,13 @@
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using Scriban.Parsing;
 using Scriban.Runtime;
 using Scriban.Syntax;
 
@@ -921,6 +923,31 @@ namespace Scriban.Functions
         /// <param name="text">The input string</param>
         /// <param name="match">The string used to split the input `text` string</param>
         /// <returns>An enumeration of the substrings</returns>
+        [ScriptMemberIgnore]
+        public static IEnumerable Split(string? text, string? match)
+        {
+            if (text is null || text.Length == 0)
+            {
+                return new ScriptRange(Enumerable.Empty<string>());
+            }
+
+            if (match is null || match.Length == 0)
+            {
+                return new ScriptRange(new[] { text });
+            }
+
+            return new ScriptRange(text.Split(new[] {match}, StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        /// <summary>
+        /// The `split` function takes on a substring as a parameter.
+        /// The substring is used as a delimiter to divide a string into an array. You can output different parts of an array using `array` functions.
+        /// </summary>
+        /// <param name="context">The template context</param>
+        /// <param name="span">The source span</param>
+        /// <param name="text">The input string</param>
+        /// <param name="match">The string used to split the input `text` string</param>
+        /// <returns>An enumeration of the substrings</returns>
         /// <remarks>
         /// ```scriban-html
         /// {{ for word in "Hi, how are you today?" | string.split ' ' ~}}
@@ -935,8 +962,11 @@ namespace Scriban.Functions
         /// today?
         /// ```
         /// </remarks>
-        public static IEnumerable Split(string? text, string? match)
+        public static IEnumerable Split(TemplateContext context, SourceSpan span, string? text, string? match)
         {
+            if (context is null) throw new ArgumentNullException(nameof(context));
+            context.CheckAbort();
+
             if (text is null || text.Length == 0)
             {
                 return new ScriptRange(Enumerable.Empty<string>());
@@ -947,7 +977,29 @@ namespace Scriban.Functions
                 return new ScriptRange(new[] { text });
             }
 
-            return new ScriptRange(text.Split(new[] {match}, StringSplitOptions.RemoveEmptyEntries));
+            var result = new List<string>();
+            using var loopScope = context.EnterLoopScope();
+            var startIndex = 0;
+            while (startIndex < text.Length)
+            {
+                var matchIndex = text.IndexOf(match, startIndex, StringComparison.Ordinal);
+                if (matchIndex < 0)
+                {
+                    context.StepLoop(span);
+                    result.Add(startIndex == 0 ? text : text.Substring(startIndex));
+                    break;
+                }
+
+                context.StepLoop(span);
+                if (matchIndex > startIndex)
+                {
+                    result.Add(text.Substring(startIndex, matchIndex - startIndex));
+                }
+
+                startIndex = matchIndex + match.Length;
+            }
+
+            return new ScriptRange(result);
         }
 
         /// <summary>

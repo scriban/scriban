@@ -1213,4 +1213,563 @@ public class TestResourceGuards
             return string.Empty;
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Issue 1: ScriptFunctionCall parameter expansion (^) limits & cancellation
+    // -------------------------------------------------------------------------
+
+    [Test]
+    public void ParameterExpansionEnforcesLoopLimitSyncAndAsync()
+    {
+        var template = Template.Parse("{{ func f; end; s = 'a' * 50; f ^s }}");
+
+        var syncContext = new TemplateContext { LoopLimit = 10 };
+        var syncEx = Assert.Throws<ScriptRuntimeException>(() => template.Render(syncContext));
+        StringAssert.Contains("iteration limit `10`", syncEx!.Message);
+
+        var asyncContext = new TemplateContext { LoopLimit = 10 };
+        var asyncEx = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(asyncContext));
+        StringAssert.Contains("iteration limit `10`", asyncEx!.Message);
+    }
+
+    [Test]
+    public void ParameterExpansionsShareOneArgumentListBudgetSyncAndAsync()
+    {
+        var template = Template.Parse("{{ func f; end; s = 'abc'; f(^s, ^s) }}");
+        Assert.That(template.HasErrors, Is.False, template.Messages?.ToString());
+        var sync = Assert.Throws<ScriptRuntimeException>(() => template.Render(new TemplateContext { LoopLimit = 5 }));
+        StringAssert.Contains("iteration limit `5`", sync!.Message);
+        var asyncError = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(new TemplateContext { LoopLimit = 5 }));
+        StringAssert.Contains("iteration limit `5`", asyncError!.Message);
+    }
+
+    [Test]
+    public void ParameterExpansionSharesContainingLoopBudgetSyncAndAsync()
+    {
+        var template = Template.Parse("{{ func f; end; s = 'a' * 4; for i in 1..4; f ^s; end }}");
+
+        var syncContext = new TemplateContext { LoopLimit = 10 };
+        var syncEx = Assert.Throws<ScriptRuntimeException>(() => template.Render(syncContext));
+        StringAssert.Contains("iteration limit `10`", syncEx!.Message);
+
+        var asyncContext = new TemplateContext { LoopLimit = 10 };
+        var asyncEx = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(asyncContext));
+        StringAssert.Contains("iteration limit `10`", asyncEx!.Message);
+    }
+
+    [Test]
+    public void ParameterExpansionChecksCancellationSyncAndAsync()
+    {
+        var template = Template.Parse("{{ func f; end; s = 'abc'; f ^s }}");
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var syncContext = new TemplateContext { CancellationToken = cts.Token };
+        Assert.Throws<ScriptAbortException>(() => template.Render(syncContext));
+
+        var asyncContext = new TemplateContext { CancellationToken = cts.Token };
+        Assert.ThrowsAsync<ScriptAbortException>(async () => await template.RenderAsync(asyncContext));
+    }
+
+    [Test]
+    public async Task ParameterExpansionPreservesValidBehaviorSyncAndAsync()
+    {
+        var template = Template.Parse("{{ func add(a, b); ret a + b; end; arr = [3, 4]; add ^arr }}|{{ func join2; ret $0 + $1; end; join2 ^['x', 'y'] }}");
+        Assert.AreEqual("7|xy", template.Render(new TemplateContext()));
+        Assert.AreEqual("7|xy", await template.RenderAsync(new TemplateContext()));
+    }
+
+    // -------------------------------------------------------------------------
+    // Issue 2: ScriptForStatement (offset/reversed/limit) & LoopState.Length
+    // -------------------------------------------------------------------------
+
+    [TestCase("{{ s = 'a' * 50; for x in s offset:40; x; end }}")]
+    [TestCase("{{ s = 'a' * 50; for x in s reversed limit:1; x; end }}")]
+    [TestCase("{{ s = 'a' * 50; for x in s limit:40; for.length; break; end }}")]
+    [TestCase("{{ s = 'a' * 50; for x in s limit:40; for.rindex; break; end }}")]
+    public void ForStatementModifiersAndLengthEnforceLoopLimitSyncAndAsync(string script)
+    {
+        var template = Template.Parse(script);
+
+        var syncContext = new TemplateContext { LoopLimit = 10 };
+        var syncEx = Assert.Throws<ScriptRuntimeException>(() => template.Render(syncContext));
+        StringAssert.Contains("iteration limit `10`", syncEx!.Message);
+
+        var asyncContext = new TemplateContext { LoopLimit = 10 };
+        var asyncEx = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(asyncContext));
+        StringAssert.Contains("iteration limit `10`", asyncEx!.Message);
+    }
+
+    [TestCase("{% for x in s offset:40 %}{{ x }}{% endfor %}")]
+    [TestCase("{% for x in s reversed limit:1 %}{{ x }}{% endfor %}")]
+    [TestCase("{% for x in seq %}{{ forloop.length }}{% break %}{% endfor %}")]
+    [TestCase("{% for x in seq %}{{ forloop.rindex }}{% break %}{% endfor %}")]
+    public void LiquidForStatementModifiersAndLengthEnforceLoopLimitSyncAndAsync(string script)
+    {
+        var template = Template.ParseLiquid(script);
+        Assert.That(template.HasErrors, Is.False, template.Messages?.ToString());
+
+        var syncContext = new LiquidTemplateContext { LoopLimit = 10 };
+        syncContext.PushGlobal(new ScriptObject { ["s"] = new string('a', 50), ["seq"] = Enumerable.Range(0, 50) });
+        var syncEx = Assert.Throws<ScriptRuntimeException>(() => template.Render(syncContext));
+        StringAssert.Contains("iteration limit `10`", syncEx!.Message);
+
+        var asyncContext = new LiquidTemplateContext { LoopLimit = 10 };
+        asyncContext.PushGlobal(new ScriptObject { ["s"] = new string('a', 50), ["seq"] = Enumerable.Range(0, 50) });
+        var asyncEx = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(asyncContext));
+        StringAssert.Contains("iteration limit `10`", asyncEx!.Message);
+    }
+
+    [Test]
+    public async Task ForLoopLengthFastPathsStringAndCollectionAndPreservesModifiers()
+    {
+        var stringLengthTemplate = Template.Parse("{{ for x in s; for.length; break; end }}");
+        var ctx1 = new TemplateContext { LoopLimit = 10 };
+        ctx1.PushGlobal(new ScriptObject { ["s"] = new string('a', 100) });
+        Assert.AreEqual("100", stringLengthTemplate.Render(ctx1));
+
+        var ctx2 = new TemplateContext { LoopLimit = 10 };
+        ctx2.PushGlobal(new ScriptObject { ["s"] = new string('a', 100) });
+        Assert.AreEqual("100", await stringLengthTemplate.RenderAsync(ctx2));
+
+        var modifiersTemplate = Template.Parse("{{ for x in 'abcdef' offset:1 reversed limit:3; x; end }}");
+        Assert.AreEqual("fed", modifiersTemplate.Render(new TemplateContext()));
+        Assert.AreEqual("fed", await modifiersTemplate.RenderAsync(new TemplateContext()));
+
+        // IQueryable respects LoopLimitQueryable for offset/reversed/length
+        var queryTemplate = Template.Parse("{{ for x in data offset:2 reversed limit:3; x; end }}|{{ for x in data; for.length; break; end }}");
+        var queryCtx = new TemplateContext { LoopLimit = 5, LoopLimitQueryable = 0 };
+        queryCtx.PushGlobal(new ScriptObject { ["data"] = Enumerable.Range(0, 10).AsQueryable() });
+        Assert.AreEqual("987|10", queryTemplate.Render(queryCtx));
+        Assert.AreEqual("987|10", await queryTemplate.RenderAsync(queryCtx));
+
+        var collectionCtx = new TemplateContext { LoopLimit = 1 };
+        collectionCtx.PushGlobal(new ScriptObject { ["s"] = new int[100] });
+        Assert.AreEqual("100", stringLengthTemplate.Render(collectionCtx));
+        Assert.AreEqual("100", await stringLengthTemplate.RenderAsync(collectionCtx));
+    }
+
+    [TestCase("for x in seq limit:50; end")]
+    [TestCase("for x in seq; end")]
+    public void EmptyLoopBodyStillChecksCancellationOnEachStep(string script)
+    {
+        var template = Template.Parse(script, lexerOptions: new LexerOptions { Mode = ScriptMode.ScriptOnly });
+        Assert.That(template.HasErrors, Is.False, template.Messages?.ToString());
+        // Remove parser-generated no-op statements, which check cancellation themselves.
+        var loop = template.Page?.Body?.Statements.OfType<ScriptForStatement>().Single()
+            ?? throw new AssertionException("Expected a for loop.");
+        loop.Body = new ScriptBlockStatement();
+        using var cts = new CancellationTokenSource();
+        var context = new TemplateContext { CancellationToken = cts.Token, LoopLimit = 3 };
+        context.PushGlobal(new ScriptObject { ["seq"] = new CancellingSequence(cts) });
+        Assert.Throws<ScriptAbortException>(() => template.Render(context));
+
+        using var asyncCts = new CancellationTokenSource();
+        var asyncContext = new TemplateContext { CancellationToken = asyncCts.Token, LoopLimit = 3 };
+        asyncContext.PushGlobal(new ScriptObject { ["seq"] = new CancellingSequence(asyncCts) });
+        Assert.ThrowsAsync<ScriptAbortException>(async () => await template.RenderAsync(asyncContext));
+    }
+
+    [Test]
+    public async Task ZeroLimitSkipsSourceEvenWithModifiers()
+    {
+        var template = Template.Parse("{{ for x in 'abcdef' offset:2 reversed limit:0; x; else; 'empty'; end }}");
+        Assert.That(template.HasErrors, Is.False, template.Messages?.ToString());
+        Assert.AreEqual("empty", template.Render(new TemplateContext { LoopLimit = 1 }));
+        Assert.AreEqual("empty", await template.RenderAsync(new TemplateContext { LoopLimit = 1 }));
+    }
+
+    [Test]
+    public void ForStatementModifiersAndLengthCheckCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        var cancellingSeq = new CancellingSequence(cts);
+
+        var offsetCtx = new TemplateContext { CancellationToken = cts.Token };
+        offsetCtx.PushGlobal(new ScriptObject { ["seq"] = cancellingSeq });
+        Assert.Throws<ScriptAbortException>(() => Template.Parse("{{ for x in seq offset:5; x; end }}").Render(offsetCtx));
+
+        using var cts2 = new CancellationTokenSource();
+        var revCtx = new TemplateContext { CancellationToken = cts2.Token };
+        revCtx.PushGlobal(new ScriptObject { ["seq"] = new CancellingSequence(cts2) });
+        Assert.Throws<ScriptAbortException>(() => Template.Parse("{{ for x in seq reversed; x; end }}").Render(revCtx));
+
+        using var cts3 = new CancellationTokenSource();
+        var lenCtx = new TemplateContext { CancellationToken = cts3.Token };
+        lenCtx.PushGlobal(new ScriptObject { ["seq"] = new CancellingSequence(cts3, cancelAfter: 2) });
+        Assert.Throws<ScriptAbortException>(() => Template.Parse("{{ for x in seq; for.length; break; end }}").Render(lenCtx));
+    }
+
+    // -------------------------------------------------------------------------
+    // Issue 3: ArrayFunctions.Sort dotted-path lookup
+    // -------------------------------------------------------------------------
+
+    [Test]
+    public void ArraySortSingleItemStillChecksDottedPath()
+    {
+        var context = new TemplateContext { ObjectRecursionLimit = 2 };
+        var ex = Assert.Throws<ScriptRuntimeException>(() => ArrayFunctions.Sort(context, default, new ScriptArray { new ScriptObject() }, "a.b.c"));
+        StringAssert.Contains("ObjectRecursionLimit", ex!.Message);
+    }
+
+    [Test]
+    public void ArraySortEnforcesObjectRecursionLimitOnDeepDottedPath()
+    {
+        var context = new TemplateContext { ObjectRecursionLimit = 5, LoopLimit = 1000 };
+        var template = Template.Parse("{{ o = {}; o.a = o; arr = [o] * 3; p = 'a.' * 50; arr | array.sort p }}");
+
+        var ex = Assert.Throws<ScriptRuntimeException>(() => template.Evaluate(context));
+        StringAssert.Contains("ObjectRecursionLimit", ex!.Message);
+    }
+
+    [Test]
+    public void ArraySortEnforcesLoopLimitOnDottedPathWhenRecursionLimitDisabledOrReached()
+    {
+        var template = Template.Parse("{{ o = {}; o.a = o; arr = [o] * 5; p = 'a.' * 20 + 'a'; arr | array.sort p }}");
+        var noRecursionCtx = new TemplateContext { ObjectRecursionLimit = 0, LoopLimit = 15 };
+        var ex1 = Assert.Throws<ScriptRuntimeException>(() => template.Evaluate(noRecursionCtx));
+        StringAssert.Contains("iteration limit `15`", ex1!.Message);
+
+        var boundedTemplate = Template.Parse("{{ o = {}; o.a = o; arr = [o] * 10; arr | array.sort 'a.a.a.a' }}");
+        var loopCtx = new TemplateContext { ObjectRecursionLimit = 20, LoopLimit = 25 };
+        var ex2 = Assert.Throws<ScriptRuntimeException>(() => boundedTemplate.Evaluate(loopCtx));
+        StringAssert.Contains("iteration limit `25`", ex2!.Message);
+    }
+
+    [Test]
+    public void ArraySortChargesPathSplittingAgainstRemainingLoopBudget()
+    {
+        var context = new TemplateContext { LoopLimit = 8 };
+        var items = new ScriptArray { new ScriptObject(), new ScriptObject() };
+        var error = Assert.Throws<ScriptRuntimeException>(() => ArrayFunctions.Sort(context, default, items, "a.b.c.d.e.f"));
+        StringAssert.Contains("iteration limit `8`", error!.Message);
+
+        // A literal dotted key takes precedence and doesn't require a path split.
+        foreach (var item in items.OfType<ScriptObject>()) item["a.b.c.d.e.f"] = 1;
+        Assert.DoesNotThrow(() => ArrayFunctions.Sort(context, default, items, "a.b.c.d.e.f"));
+    }
+
+    [Test]
+    public void ArraySortPreservesDottedPathSortingWithinLimits()
+    {
+        var template = Template.Parse("{{ arr = [{a: {b: 3}}, {a: {b: 1}}, {a: {b: 2}}]; for x in arr | array.sort 'a.b'; x.a.b; end }}");
+        Assert.AreEqual("123", template.Render(new TemplateContext()));
+    }
+
+    // -------------------------------------------------------------------------
+    // Issue 4: ToList, StringFunctions.Split, ScriptArray binary operators
+    // -------------------------------------------------------------------------
+
+    [Test]
+    public void CancelledContextRejectsEmptyMaterializationAndArrayOperations()
+    {
+        var context = new TemplateContext { CancellationToken = new CancellationToken(true) };
+        var items = new ScriptArray();
+        Assert.Throws<ScriptAbortException>(() => context.ToList(default, new ScriptRange()));
+        Assert.Throws<ScriptAbortException>(() => StringFunctions.Split(context, default, "", ","));
+        Assert.Throws<ScriptAbortException>(() => items.TryEvaluate(context, default, ScriptBinaryOperator.BinaryOr, default, items, default, items, out _));
+    }
+
+    [Test]
+    public void ToListViaArrayCycleEnforcesLoopLimit()
+    {
+        var context = new TemplateContext { LoopLimit = 10 };
+        var template = Template.Parse("{{ s = 'a' * 50; s | array.cycle 'g' }}");
+        var ex = Assert.Throws<ScriptRuntimeException>(() => template.Render(context));
+        StringAssert.Contains("iteration limit `10`", ex!.Message);
+    }
+
+    [TestCase("{{ ('a,' * 20) | string.split ',' }}")]
+    [TestCase("{{ (',' * 20) | string.split ',' }}")]
+    public void StringSplitEnforcesLoopLimit(string script)
+    {
+        var context = new TemplateContext { LoopLimit = 10 };
+        var ex = Assert.Throws<ScriptRuntimeException>(() => Template.Parse(script).Render(context));
+        StringAssert.Contains("iteration limit `10`", ex!.Message);
+    }
+
+    [Test]
+    public void LiquidSplitEnforcesLoopLimit()
+    {
+        var context = new LiquidTemplateContext { LoopLimit = 10 };
+        context.PushGlobal(new ScriptObject { ["s"] = string.Concat(Enumerable.Repeat("a,", 20)) });
+        var template = Template.ParseLiquid("{{ s | split: ',' | size }}");
+        var ex = Assert.Throws<ScriptRuntimeException>(() => template.Render(context));
+        StringAssert.Contains("iteration limit `10`", ex!.Message);
+    }
+
+    [Test]
+    public void StringSplitPreservesExactRemoveEmptyEntriesSemantics()
+    {
+        var context = new TemplateContext();
+        Assert.AreEqual("[\"Hi,\", \"how\", \"are\", \"you\"]", Template.Parse("{{ 'Hi, how  are you' | string.split ' ' }}").Render(context));
+        Assert.AreEqual("[\"a\", \"b\"]", Template.Parse("{{ ',,,a,,b,,,' | string.split ',' }}").Render(context));
+        Assert.AreEqual("[]", Template.Parse("{{ 'abab' | string.split 'ab' }}").Render(context));
+        Assert.AreEqual("[\"a\"]", Template.Parse("{{ 'aaa' | string.split 'aa' }}").Render(context));
+        Assert.AreEqual("[]", Template.Parse("{{ '' | string.split ',' }}").Render(context));
+        Assert.AreEqual("[\"abc\"]", Template.Parse("{{ 'abc' | string.split '' }}").Render(context));
+        Assert.AreEqual("b|2", Template.Parse("{{ r = 'a,b' | string.split ','; r[1] }}|{{ r | array.size }}").Render(context));
+    }
+
+    [TestCase("{{ ([] + a) | array.size }}", false)]
+    [TestCase("{{ a << 2 }}", false)]
+    [TestCase("{{ 2 >> a }}", false)]
+    [TestCase("a | [2]", true)]
+    [TestCase("a & [1]", true)]
+    [TestCase("{{ a / 1 }}", false)]
+    [TestCase("{{ a // 1 }}", false)]
+    [TestCase("{{ a % 2 }}", false)]
+    public void ScriptArrayBinaryOperatorsEnforceLoopLimit(string script, bool scientific)
+    {
+        var context = new TemplateContext { LoopLimit = 10 };
+        context.PushGlobal(new ScriptObject { ["a"] = new ScriptArray(Enumerable.Repeat<object>(1, 20)) });
+        var template = scientific
+            ? Template.Parse(script, lexerOptions: new LexerOptions { Lang = ScriptLang.Scientific, Mode = ScriptMode.ScriptOnly })
+            : Template.Parse(script);
+        Assert.That(template.HasErrors, Is.False, template.Messages?.ToString());
+        var ex = Assert.Throws<ScriptRuntimeException>(() => template.Evaluate(context));
+        StringAssert.Contains("iteration limit `10`", ex!.Message);
+    }
+
+    [TestCase(ScriptBinaryOperator.Divide)]
+    [TestCase(ScriptBinaryOperator.DivideRound)]
+    [TestCase(ScriptBinaryOperator.Modulus)]
+    public void ArrayOperatorsObserveCancellationDuringCopy(ScriptBinaryOperator op)
+    {
+        using var cts = new CancellationTokenSource();
+        var context = new TemplateContext { CancellationToken = cts.Token };
+        var items = new CancellingArray(cts) { 1, 2, 3 };
+        Assert.Throws<ScriptAbortException>(() => items.TryEvaluate(context, default, op, default, items, default, 1, out _));
+    }
+
+    private sealed class CancellingArray : ScriptArray
+    {
+        private readonly CancellationTokenSource _cts;
+
+        public CancellingArray(CancellationTokenSource cts) => _cts = cts;
+
+        public override object? this[int index]
+        {
+            get
+            {
+                _cts.Cancel();
+                return base[index];
+            }
+            set => base[index] = value;
+        }
+    }
+
+    [Test]
+    public void ScriptArrayTryGetArrayEnforcesLoopLimit()
+    {
+        var context = new TemplateContext { LoopLimit = 10 };
+        context.PushGlobal(new ScriptObject { ["seq"] = Enumerable.Range(0, 50) });
+        var ex = Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ [1] + seq }}").Evaluate(context));
+        StringAssert.Contains("iteration limit `10`", ex!.Message);
+    }
+
+    [Test]
+    public void ScriptArrayBinaryOperatorsPreserveNormalBehavior()
+    {
+        var context = new TemplateContext();
+        var scientific = new LexerOptions { Lang = ScriptLang.Scientific, Mode = ScriptMode.ScriptOnly };
+        Assert.AreEqual("[1, 2, 3]", Template.Parse("{{ [1, 2] << 3 }}").Render(context));
+        Assert.AreEqual("[0, 1, 2]", Template.Parse("{{ 0 >> [1, 2] }}").Render(context));
+        Assert.AreEqual("[1, [2, 3]]", Template.Parse("{{ [1] << [2, 3] }}").Render(context));
+        Assert.AreEqual("[1, 2, 3]", Template.Parse("[1, 2] | [2, 3]", lexerOptions: scientific).Render(context));
+        Assert.AreEqual("[2]", Template.Parse("[1, 2] & [2, 3]", lexerOptions: scientific).Render(context));
+        Assert.AreEqual("[1, 2]", Template.Parse("{{ [1, 2, 3, 4] / 2 }}").Render(context));
+        Assert.AreEqual("[1, 3]", Template.Parse("{{ [1, 2, 3, 4] % 2 }}").Render(context));
+        Assert.AreEqual("[1, 2, 3, 4]", Template.Parse("{{ [1, 2] + [3, 4] }}").Render(context));
+    }
+
+    // -------------------------------------------------------------------------
+    // Issue 5: TemplateContext.Reset() & ScriptWrapStatement BlockDelegates
+    // -------------------------------------------------------------------------
+
+    [Test]
+    public async Task ResetRestoresMutatedBuiltinsAndBaseLocalsSyncAndAsync()
+    {
+        var sampleDate = new DateTime(2026, 1, 5);
+        var mutate = Template.Parse("{{ date.format = 'PWNED'; string.leaked = 'secret'; array.leaked = 'arr'; leaked_global = 'glob'; $local_secret = 'loc' }}");
+        var check = Template.Parse("{{ d }}|{{ date.format }}|{{ string.leaked }}|{{ array.leaked }}|{{ leaked_global }}|{{ $local_secret }}");
+
+        // Sync
+        var syncCtx = new TemplateContext();
+        mutate.Render(syncCtx);
+        syncCtx.Reset();
+        syncCtx.PushGlobal(new ScriptObject { ["d"] = sampleDate });
+        Assert.AreEqual("05 Jan 2026|%d %b %Y||||", check.Render(syncCtx));
+
+        // Async
+        var asyncCtx = new TemplateContext();
+        await mutate.RenderAsync(asyncCtx);
+        asyncCtx.Reset();
+        asyncCtx.PushGlobal(new ScriptObject { ["d"] = sampleDate });
+        Assert.AreEqual("05 Jan 2026|%d %b %Y||||", await check.RenderAsync(asyncCtx));
+
+        // Liquid
+        var liquidMutate = Template.ParseLiquid("{% assign date.format = 'PWNED' %}{% assign string.leaked = 'secret' %}");
+        var liquidCheck = Template.ParseLiquid("{{ d }}|{{ date.format }}|{{ string.leaked }}");
+        var liquidCtx = new LiquidTemplateContext();
+        liquidMutate.Render(liquidCtx);
+        liquidCtx.Reset();
+        liquidCtx.PushGlobal(new ScriptObject { ["d"] = sampleDate });
+        Assert.AreEqual("05 Jan 2026|%d %b %Y|", liquidCheck.Render(liquidCtx));
+    }
+
+    [Test]
+    public async Task WrapStatementDoesNotLeakBlockDelegatesOnErrorOrRelaxedAccess()
+    {
+        var throwingWrap = Template.Parse("{{ wrap missing_func 1 }}SECRET{{ end }}");
+        var consumeWrap = Template.Parse("{{ func f; $$; end; f }}");
+        Assert.That(throwingWrap.HasErrors, Is.False, throwingWrap.Messages?.ToString());
+        Assert.That(consumeWrap.HasErrors, Is.False, consumeWrap.Messages?.ToString());
+
+        // Sync: throwing wrap must not leak BlockDelegates even before Reset(), and definitely not after Reset()
+        var syncCtx = new TemplateContext();
+        Assert.Throws<ScriptRuntimeException>(() => throwingWrap.Render(syncCtx));
+        Assert.AreEqual(0, syncCtx.BlockDelegates.Count);
+        Assert.AreEqual(string.Empty, consumeWrap.Render(syncCtx));
+        syncCtx.Reset();
+        Assert.AreEqual(0, syncCtx.BlockDelegates.Count);
+
+        // Async: throwing wrap must not leak BlockDelegates
+        var asyncCtx = new TemplateContext();
+        Assert.ThrowsAsync<ScriptRuntimeException>(async () => await throwingWrap.RenderAsync(asyncCtx));
+        Assert.AreEqual(0, asyncCtx.BlockDelegates.Count);
+        Assert.AreEqual(string.Empty, await consumeWrap.RenderAsync(asyncCtx));
+        asyncCtx.Reset();
+        Assert.AreEqual(0, asyncCtx.BlockDelegates.Count);
+
+        // Relaxed function access: unconsumed wrap must not leak into the next call in the same template
+        var relaxedTemplate = Template.Parse("{{ wrap missing_func 1 }}SECRET{{ end }}{{ func f; 'clean:'; $$; end; f }}");
+        Assert.That(relaxedTemplate.HasErrors, Is.False, relaxedTemplate.Messages?.ToString());
+        Assert.AreEqual("clean:", relaxedTemplate.Render(new TemplateContext { EnableRelaxedFunctionAccess = true }));
+        Assert.AreEqual("clean:", await relaxedTemplate.RenderAsync(new TemplateContext { EnableRelaxedFunctionAccess = true }));
+    }
+
+    [Test]
+    public void ResetRestoresWritableSubObjectsInsideReadOnlyBuiltinObject()
+    {
+        var customBuiltin = new BuiltinFunctions();
+        customBuiltin.IsReadOnly = true;
+        var context = new TemplateContext(customBuiltin);
+
+        Template.Parse("{{ date.format = 'PWNED'; string.leaked = 'secret' }}").Render(context);
+        context.Reset();
+
+        var sampleDate = new DateTime(2026, 1, 5);
+        context.PushGlobal(new ScriptObject { ["d"] = sampleDate });
+        Assert.AreEqual("05 Jan 2026|%d %b %Y|", Template.Parse("{{ d }}|{{ date.format }}|{{ string.leaked }}").Render(context));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ResetRestoresBuiltinArraysAndHostAliasesInPlace(bool readOnly)
+    {
+        var child = new ScriptObject { ["name"] = "original" };
+        var items = new ScriptArray { child };
+        items.ScriptObject["label"] = "original";
+        var builtin = new BuiltinFunctions { ["items"] = items, ["alias"] = child };
+        builtin["self"] = builtin;
+        builtin.IsReadOnly = readOnly;
+        var context = new TemplateContext(builtin);
+        var template = Template.Parse("{{ alias.name = 'secret'; items[0] = 'secret'; items.label = 'secret' }}");
+
+        template.Render(context);
+        Assert.AreEqual("secret", items[0]);
+        Assert.AreEqual("secret", items.ScriptObject["label"]);
+        context.Reset();
+
+        Assert.AreSame(builtin, builtin["self"]);
+        Assert.AreSame(items, builtin["items"]);
+        Assert.AreSame(child, builtin["alias"]);
+        Assert.AreSame(child, items[0]);
+        Assert.AreEqual("original", child["name"]);
+        Assert.AreEqual("original", items.ScriptObject["label"]);
+    }
+
+    [Test]
+    public void ResetDropsCachedListAccessors()
+    {
+        var context = new CountingAccessorContext();
+        context.GetListAccessor(new ScriptArray());
+        context.Reset();
+        context.GetListAccessor(new ScriptArray());
+        Assert.AreEqual(2, context.Lookups);
+    }
+
+    private sealed class CountingAccessorContext : TemplateContext
+    {
+        public int Lookups { get; private set; }
+
+        protected override IListAccessor? GetListAccessorImpl(object target, Type type)
+        {
+            Lookups++;
+            return base.GetListAccessorImpl(target, type);
+        }
+    }
+
+    [Test]
+    public void ResetClearsExecutionStateAndPreservesHostConfiguration()
+    {
+        var customBuiltin = new BuiltinFunctions();
+        customBuiltin.Import("host_fn", new Func<string>(() => "from-host"));
+
+        var context = new TemplateContext(customBuiltin)
+        {
+            ValueEncoder = s => "[" + s + "]",
+            MemberFilter = m => m.Name != "Blocked",
+            CurrentIndent = "    ",
+            FlowState = ScriptFlowState.Break,
+            TableRowColumns = 7,
+        };
+        context.Tags["host_key"] = "host_val";
+        context.BlockDelegates.Push(new ScriptBlockStatement());
+
+        // First render mutates builtin and sets base local
+        Template.Parse("{{ date.format = 'BAD'; string.leaked = 'x'; $loc = 'leak' }}").Render(context);
+        context.CurrentIndent = "    ";
+        context.FlowState = ScriptFlowState.Break;
+        context.TableRowColumns = 7;
+        context.BlockDelegates.Push(new ScriptBlockStatement());
+
+        context.Reset();
+
+        Assert.IsNull(context.CurrentIndent);
+        Assert.AreEqual(ScriptFlowState.None, context.FlowState);
+        Assert.AreEqual(1, context.TableRowColumns);
+        Assert.AreEqual(0, context.BlockDelegates.Count);
+        Assert.AreEqual("host_val", context.Tags["host_key"]);
+        Assert.IsNotNull(context.ValueEncoder);
+        Assert.IsNotNull(context.MemberFilter);
+
+        var rendered = Template.Parse("{{ host_fn }}|{{ date.format }}|{{ string.leaked }}|{{ $loc }}").Render(context);
+        Assert.AreEqual("[from-host]|[%d %b %Y]||", rendered);
+    }
+
+    private sealed class CancellingSequence : IEnumerable
+    {
+        private readonly CancellationTokenSource _cts;
+        private readonly int _cancelAfter;
+
+        public CancellingSequence(CancellationTokenSource cts, int cancelAfter = 0)
+        {
+            _cts = cts;
+            _cancelAfter = cancelAfter;
+        }
+
+        public IEnumerator GetEnumerator()
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                if (i >= _cancelAfter)
+                {
+                    _cts.Cancel();
+                }
+                yield return i;
+            }
+        }
+    }
 }

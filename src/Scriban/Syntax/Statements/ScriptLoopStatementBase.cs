@@ -110,11 +110,23 @@ namespace Scriban.Syntax
             private IEnumerator? _it;
             private bool _isLast;
             private bool _isLastTaken;
+            private TemplateContext? _context;
+            private SourceSpan _span;
+            private TemplateContext.LoopType _loopType;
 
             public void SetEnumerable(IEnumerable list, IEnumerator it)
             {
                 _list = list;
                 _it = it;
+            }
+
+            internal void SetEnumerable(IEnumerable list, IEnumerator it, TemplateContext context, SourceSpan span, TemplateContext.LoopType loopType)
+            {
+                _list = list;
+                _it = it;
+                _context = context;
+                _span = span;
+                _loopType = loopType;
             }
 
             public int Index { get; set; }
@@ -142,17 +154,84 @@ namespace Scriban.Syntax
                 return _isLast;
             }
 
-            public int Length
+            public int Length => GetLength(_context, _span);
+
+            private int GetLength(TemplateContext? context, SourceSpan span)
             {
-                get
+                context?.CheckAbort();
+                if (_lengthObject is null)
                 {
-                    if (_lengthObject is null)
-                    {
-                        _length = _list is IList list ? list.Count : _list?.Cast<object?>().Count() ?? 0;
-                        _lengthObject = _length;
-                    }
-                    return _length;
+                    _length = ComputeLength(context, span);
+                    _lengthObject = _length;
                 }
+                return _length;
+            }
+
+            private int ComputeLength(TemplateContext? context, SourceSpan span)
+            {
+                if (_list is null)
+                {
+                    return 0;
+                }
+
+                if (_list is string text)
+                {
+                    return text.Length;
+                }
+
+                if (_list is ICollection collection && _list is not ScriptRange)
+                {
+                    return collection.Count;
+                }
+
+                if (_list is ScriptRange range)
+                {
+                    if (range.Values is string rangeText)
+                    {
+                        return rangeText.Length;
+                    }
+
+                    if (range.Values is ICollection rangeCollection && range.Values is not ScriptRange)
+                    {
+                        return rangeCollection.Count;
+                    }
+                }
+
+                var count = 0;
+                if (context is not null)
+                {
+                    using var loopScope = context.EnterLoopScope();
+                    var enumerator = _list.GetEnumerator();
+                    try
+                    {
+                        while (enumerator.MoveNext())
+                        {
+                            context.StepLoop(span, _loopType);
+                            count++;
+                        }
+                    }
+                    finally
+                    {
+                        (enumerator as IDisposable)?.Dispose();
+                    }
+                }
+                else
+                {
+                    var enumerator = _list.GetEnumerator();
+                    try
+                    {
+                        while (enumerator.MoveNext())
+                        {
+                            count++;
+                        }
+                    }
+                    finally
+                    {
+                        (enumerator as IDisposable)?.Dispose();
+                    }
+                }
+
+                return count;
             }
 
             public int Count { get; set; }
@@ -193,7 +272,7 @@ namespace Scriban.Syntax
                         value = isLiquid ? Index + 1 : Index;
                         return true;
                     case "length":
-                        value = Length;
+                        value = GetLength(context ?? _context, span);
                         return true;
                     case "first":
                         value = IsFirst ? BoxHelper.TrueObject : BoxHelper.FalseObject;
@@ -211,7 +290,8 @@ namespace Scriban.Syntax
                         value = ValueChanged ? BoxHelper.TrueObject : BoxHelper.FalseObject;
                         return true;
                     case "rindex":
-                        value = isLiquid ? Length - Index : Length - Index - 1;
+                        var length = GetLength(context ?? _context, span);
+                        value = isLiquid ? length - Index : length - Index - 1;
                         return true;
                     default:
                         if (isLiquid)
@@ -223,7 +303,7 @@ namespace Scriban.Syntax
                             }
                             if (member == "rindex0")
                             {
-                                value = Length - Index - 1;
+                                value = GetLength(context ?? _context, span) - Index - 1;
                                 return true;
                             }
                         }

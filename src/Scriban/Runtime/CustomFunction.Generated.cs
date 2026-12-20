@@ -1,5 +1,5 @@
 // ----------------------------------------------------------------------------------
-// This file was automatically generated - 12/20/2026 08:47:12 by Scriban.DelegateCodeGen
+// This file was automatically generated - 12/20/2026 09:13:17 by Scriban.DelegateCodeGen
 // DOT NOT EDIT THIS FILE MANUALLY
 // ----------------------------------------------------------------------------------
 
@@ -68,6 +68,7 @@ namespace Scriban.Runtime
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.ArrayFunctions).GetMethod(nameof(Scriban.Functions.ArrayFunctions.Add), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(IEnumerable), typeof(object) }, null), method => new FunctionIEnumerable_TemplateContext_SourceSpan_IEnumerable_object(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.ArrayFunctions).GetMethod(nameof(Scriban.Functions.ArrayFunctions.Map), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object), typeof(string) }, null), method => new FunctionIEnumerable_TemplateContext_SourceSpan_object_string(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.ArrayFunctions).GetMethod(nameof(Scriban.Functions.ArrayFunctions.Sort), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object), typeof(string) }, null), method => new FunctionIEnumerable_TemplateContext_SourceSpan_object_string___Opt(method));
+            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.StringFunctions).GetMethod(nameof(Scriban.Functions.StringFunctions.Split), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(string), typeof(string) }, null), method => new FunctionIEnumerable_TemplateContext_SourceSpan_string_string(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.ArrayFunctions).GetMethod(nameof(Scriban.Functions.ArrayFunctions.RemoveAt), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(IList), typeof(int) }, null), method => new FunctionIList_IList_int(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.ArrayFunctions).GetMethod(nameof(Scriban.Functions.ArrayFunctions.RemoveAt), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(IList), typeof(int) }, null), method => new FunctionIList_TemplateContext_SourceSpan_IList_int(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.ArrayFunctions).GetMethod(nameof(Scriban.Functions.ArrayFunctions.Size), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(IEnumerable) }, null), method => new Functionint_IEnumerable(method));
@@ -740,6 +741,30 @@ namespace Scriban.Runtime
             {
                 var callerSpan = callerContext?.Span ?? context.CurrentSpan;
                 var arg0 = ConvertNullableReferenceArgument<object>(context, callerSpan, arguments[0], 0);
+                var arg1 = ConvertNullableReferenceArgument<string>(context, callerSpan, arguments[1], 1);
+
+                return _delegate(context, callerSpan, arg0, arg1);
+            }
+        }
+
+        /// <summary>
+        /// Optimized custom function for: IEnumerable (TemplateContext, SourceSpan, string, string)
+        /// </summary>
+        private partial class FunctionIEnumerable_TemplateContext_SourceSpan_string_string : DynamicCustomFunction
+        {
+            private delegate IEnumerable InternalDelegate(TemplateContext arg0, SourceSpan arg1, string? arg2, string? arg3);
+
+            private readonly InternalDelegate _delegate;
+
+            public FunctionIEnumerable_TemplateContext_SourceSpan_string_string(MethodInfo method) : base(method)
+            {
+                _delegate = (InternalDelegate)method.CreateDelegate(typeof(InternalDelegate));
+            }
+
+            public override object? Invoke(TemplateContext context, ScriptNode? callerContext, ScriptArray arguments, ScriptBlockStatement? blockStatement)
+            {
+                var callerSpan = callerContext?.Span ?? context.CurrentSpan;
+                var arg0 = ConvertNullableReferenceArgument<string>(context, callerSpan, arguments[0], 0);
                 var arg1 = ConvertNullableReferenceArgument<string>(context, callerSpan, arguments[1], 1);
 
                 return _delegate(context, callerSpan, arg0, arg1);

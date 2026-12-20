@@ -162,6 +162,7 @@ namespace Scriban
             }
 
             var context = LexerOptions.Lang == ScriptLang.Liquid ? new LiquidTemplateContext() : new TemplateContext();
+            context.DisableBuiltinSnapshot();
             context.EnableOutput = false;
             context.MemberRenamer = memberRenamer ?? StandardMemberRenamer.Default;
             context.MemberFilter = memberFilter;
@@ -219,6 +220,7 @@ namespace Scriban
             }
 
             var context = LexerOptions.Lang == ScriptLang.Liquid ? new LiquidTemplateContext() : new TemplateContext();
+            context.DisableBuiltinSnapshot();
             context.MemberRenamer = memberRenamer ?? StandardMemberRenamer.Default;
             context.MemberFilter = memberFilter;
             context.PushGlobal(scriptObject);
