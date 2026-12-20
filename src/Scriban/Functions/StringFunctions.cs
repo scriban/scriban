@@ -795,42 +795,27 @@ namespace Scriban.Functions
         /// </remarks>
         public static string Slice(string? text, int start, int? length = null)
         {
-            if (text is null || text.Length == 0 || start >= text.Length || length < 0)
+            if (text is null || text.Length == 0 || start >= text.Length)
             {
                 return string.Empty;
             }
 
-            if (start < 0)
+            if (length.HasValue)
             {
-                start = start + text.Length;
+                return Slice1(text, start, length.Value);
             }
 
-            if (!length.HasValue)
+            if (start < 0)
             {
+                start += text.Length;
                 // A start before the beginning of the text has no remaining characters
                 if (start < 0)
                 {
                     return string.Empty;
                 }
-                length = text.Length;
             }
 
-            if (start < 0)
-            {
-                if (start + length <= 0)
-                {
-                    return string.Empty;
-                }
-                length = length + start;
-                start = 0;
-            }
-
-            if (start + length > text.Length)
-            {
-                length = text.Length - start;
-            }
-
-            return text.Substring(start, length.Value);
+            return text.Substring(start);
         }
 
         /// <summary>
@@ -857,27 +842,27 @@ namespace Scriban.Functions
         /// </remarks>
         public static string Slice1(string? text, int start, int length = 1)
         {
-            if (text is null || text.Length == 0 || start > text.Length || length <= 0)
+            if (text is null || text.Length == 0 || start >= text.Length || length <= 0)
             {
                 return string.Empty;
             }
 
             if (start < 0)
             {
-                start = start + text.Length;
+                start += text.Length;
             }
 
             if (start < 0)
             {
-                if (start + length <= 0)
+                length += start;
+                if (length <= 0)
                 {
                     return string.Empty;
                 }
-                length = length + start;
                 start = 0;
             }
 
-            if (start + length > text.Length)
+            if (length > text.Length - start)
             {
                 length = text.Length - start;
             }

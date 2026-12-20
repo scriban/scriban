@@ -329,18 +329,59 @@ namespace Scriban.Tests
             [TestCase(-6, "")]
             [TestCase(-7, "")]
             [TestCase(-10, "")]
+            [TestCase(int.MinValue, "")]
             public void TestSliceNegativeStartWithoutLength(int start, string expected)
             {
                 Assert.That(StringFunctions.Slice("test", start), Is.EqualTo(expected));
+                TestParser.AssertTemplate($"[{expected}]", $"[{{{{ 'test' | string.slice ({start}) }}}}]");
             }
 
             [TestCase(1, -1)]
             [TestCase(0, -4)]
             [TestCase(-2, -1)]
-            public void TestSliceNegativeLength(int start, int length)
+            [TestCase(1, 0)]
+            [TestCase(0, 0)]
+            [TestCase(-4, 0)]
+            [TestCase(-5, 0)]
+            [TestCase(0, int.MinValue)]
+            [TestCase(int.MinValue, int.MinValue)]
+            public void TestSliceNonPositiveLength(int start, int length)
             {
                 Assert.That(StringFunctions.Slice("test", start, length), Is.EqualTo(string.Empty));
+                Assert.That(StringFunctions.Slice1("test", start, length), Is.EqualTo(string.Empty));
                 TestParser.AssertTemplate("[]", $"[{{{{ 'test' | string.slice ({start}) ({length}) }}}}]");
+                TestParser.AssertTemplate("[]", $"[{{{{ 'test' | string.slice1 ({start}) ({length}) }}}}]");
+            }
+
+            [TestCase(0, int.MaxValue, "test")]
+            [TestCase(1, int.MaxValue, "est")]
+            [TestCase(3, int.MaxValue, "t")]
+            [TestCase(4, int.MaxValue, "")]
+            [TestCase(-2, int.MaxValue, "st")]
+            [TestCase(-5, int.MaxValue, "test")]
+            [TestCase(int.MinValue, int.MaxValue, "tes")]
+            [TestCase(int.MinValue, 1, "")]
+            [TestCase(int.MaxValue, 1, "")]
+            [TestCase(int.MaxValue, int.MaxValue, "")]
+            public void TestSliceOverflowAndBoundaryArguments(int start, int length, string expected)
+            {
+                Assert.That(StringFunctions.Slice("test", start, length), Is.EqualTo(expected));
+                Assert.That(StringFunctions.Slice1("test", start, length), Is.EqualTo(expected));
+            }
+
+            [Test]
+            public void TestSliceEmptyAndNullAndExplicitNullLength()
+            {
+                Assert.That(StringFunctions.Slice(null, 0), Is.EqualTo(string.Empty));
+                Assert.That(StringFunctions.Slice(null, -1, 2), Is.EqualTo(string.Empty));
+                Assert.That(StringFunctions.Slice(string.Empty, 0), Is.EqualTo(string.Empty));
+                Assert.That(StringFunctions.Slice(string.Empty, -1), Is.EqualTo(string.Empty));
+                Assert.That(StringFunctions.Slice(string.Empty, 0, 1), Is.EqualTo(string.Empty));
+                Assert.That(StringFunctions.Slice1(null, 0), Is.EqualTo(string.Empty));
+                Assert.That(StringFunctions.Slice1(string.Empty, 0), Is.EqualTo(string.Empty));
+                Assert.That(StringFunctions.Slice1("test", int.MinValue), Is.EqualTo(string.Empty));
+                TestParser.AssertTemplate("[est]", "[{{ 'test' | string.slice 1 null }}]");
+                TestParser.AssertTemplate("[]", "[{{ 'test' | string.slice (-5) null }}]");
             }
 
             [TestCase("tr-TR")]
