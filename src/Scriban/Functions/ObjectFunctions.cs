@@ -73,6 +73,11 @@ namespace Scriban.Functions
         {
             if (value is null) return null;
 
+            if (value is ScriptRawString raw)
+            {
+                value = raw.Text;
+            }
+
             if (value is string templateStr)
             {
                 // A string evaluating itself recurses: bound it by RecursiveLimit like include
@@ -134,6 +139,11 @@ namespace Scriban.Functions
         public static object? EvalTemplate(TemplateContext context, SourceSpan span, object? value)
         {
             if (value is null) return null;
+
+            if (value is ScriptRawString raw)
+            {
+                value = raw.Text;
+            }
 
             if (value is string templateStr)
             {

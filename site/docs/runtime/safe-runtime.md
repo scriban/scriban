@@ -199,15 +199,22 @@ A few rules follow from this distinction:
   explicit call, or append `| string.raw`.
 - A plain separator or delimiter of `include_join` is always a value. Use the `tpl:` form to write markup
   between the templates.
-- The argument of `object.eval_template` is the text of a template, not a value: it is not encoded.
+- The argument of `object.eval_template` is the text of a template, not a value: it is not encoded. Both
+  `object.eval` and `object.eval_template` unwrap a `ScriptRawString`, so `include`, `capture` and
+  `string.raw` results can be evaluated directly.
 - While a `ValueEncoder` is set, `capture`, `include`, `include_join` and `object.eval_template` give a
   `ScriptRawString`. It is a rendered text and not a string, as the result of `capture` never was:
   `object.typeof`, `.size`, indexing, iteration, `object.default` and `object.to_json` do not see a string,
-  and `.empty?`, `empty` and `blank` never find it empty. Compare it with `""` or pass it to a string
-  function such as `string.size` to inspect it, and concatenate it with `""` to get a string.
+  and `.empty?`, `empty` and `blank` never find it empty. Two `ScriptRawString` values compare equal and
+  sort by their text (`array.uniq`, `array.contains` and `array.sort`), while remaining distinct from plain
+  strings in those array functions. Compare a raw text with `""` or pass it to a string function such as
+  `string.size` to inspect it, and concatenate it with `""` to get a string.
 - Set `ValueEncoder` before rendering, and keep it while a text rendered with it is in use: a
   `ScriptRawString` is written as-is whatever the current encoder is. A text that was rendered while no
   encoder was set, such as a capture kept from an earlier render, is a regular value and is encoded.
+  `TemplateContext.Reset()` preserves `ValueEncoder`.
+- `ValueEncoder` runs after string conversion (`LimitToString`), and the encoded text counts toward
+  `OutputLimit` when written.
 - A custom function that renders a template itself returns the result as a `ScriptRawString` only when
   the values in it were encoded: render it with `TemplateContext.RenderTemplate`, or with a context that
   has the same `ValueEncoder`. `template.Render(model)` creates a context without one. A text that a

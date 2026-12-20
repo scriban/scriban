@@ -7,6 +7,7 @@ using System.Net;
 using System.Threading.Tasks;
 using Scriban.Parsing;
 using Scriban.Runtime;
+using Scriban.Syntax;
 
 namespace Scriban.Tests;
 
@@ -52,6 +53,26 @@ public class TestValueEncoder
     [TestCase("{{ (name | string.raw) + (name | string.raw) }}", "&lt;b&gt;&lt;b&gt;")]
     [TestCase("{{ (name | string.raw) + 1 }}", "&lt;b&gt;1")]
     [TestCase("{{ (name | string.raw) == (name | string.raw) }}|{{ (name | string.raw) == name }}", "true|true")]
+    // object.eval and object.eval_template unwrap ScriptRawString
+    [TestCase("{{ include 'tpl' | object.eval_template }}", "&lt;b&gt;")]
+    [TestCase("{{ capture x }}{{ '{{ name }}' }}{{ end }}{{ x | object.eval_template }}", "&lt;b&gt;")]
+    [TestCase("{{ '<em>{{ name }}</em>' | string.raw | object.eval_template }}", "<em>&lt;b&gt;</em>")]
+    [TestCase("{{ include 'num' | object.eval }}|{{ include 'num' | object.eval | object.typeof }}", "12|number")]
+    [TestCase("{{ capture x }}12{{ end }}{{ x | object.eval }}|{{ x | object.eval | object.typeof }}", "12|number")]
+    [TestCase("{{ '1 + 2' | string.raw | object.eval }}", "3")]
+    // Array functions compare and sort ScriptRawString by its text while keeping it distinct from plain strings
+    [TestCase("{{ x = include 'part' }}{{ y = include 'part' }}{{ x == y }}|{{ [x, y] | array.uniq | array.size }}|{{ [x] | array.contains y }}|{{ [x] | array.contains '<div>&lt;b&gt;</div>' }}", "true|1|true|false")]
+    [TestCase("{{ ['<b>', ('<b>' | string.raw)] | array.uniq | array.size }}", "2")]
+    [TestCase("{{ for v in [include 'part', include 'separator'] | array.sort }}{{ v }}{{ end }}", "<div>&lt;b&gt;</div><hr>")]
+    [TestCase("{{ for v in [include 'separator', include 'part'] | array.sort }}{{ v }}{{ end }}", "<div>&lt;b&gt;</div><hr>")]
+    // string.raw with non-string, raw, empty and null inputs
+    [TestCase("{{ 42 | string.raw }}|{{ item | string.raw }}|{{ ('<b>' | string.raw) | string.raw }}|{{ '' | string.raw }}|{{ null | string.raw }}", "42|<i>|<b>||")]
+    // Nested capture / include / eval_template
+    [TestCase("{{ capture outer }}<section>{{ include 'part' }}</section>{{ end }}{{ outer }}", "<section><div>&lt;b&gt;</div></section>")]
+    [TestCase("{{ include 'nested' }}", "<article><div>&lt;b&gt;</div></article>")]
+    [TestCase("{{ capture x }}<p>{{ '<em>{{ name }}</em>' | object.eval_template }}</p>{{ end }}{{ x }}", "<p><em>&lt;b&gt;</em></p>")]
+    // ScriptRawString exposes no members
+    [TestCase("{{ x = include 'part' }}{{ x | object.keys | array.size }}", "0")]
     public async Task ValueEncoderShouldEncodeValuesOnly(string text, string expected)
     {
         var template = Template.Parse(text);
@@ -95,10 +116,11 @@ public class TestValueEncoder
         TextAssert.AreEqual("<p>&lt;b&gt;</p>", await template.RenderAsync(context));
     }
 
-    [TestCase("a{{ name }}b{{ 1 }}c{{ name | string.raw }}d{{ '' }}", "a[<b>]b[1]c<b>d[]")]
+    [TestCase("a{{ name }}b{{ 1 }}c{{ name | string.raw }}d{{ '' }}e{{ '' | string.raw }}f{{ 42 | string.raw }}", "a[<b>]b[1]c<b>d[]e" + "f42")]
     [TestCase("{{ include_join ['part', 'part'] ', ' }}", "<div>[<b>]</div>[, ]<div>[<b>]</div>")]
     [TestCase("{{ include_join ['part'] '' '' 'tpl:separator' }}", "<div>[<b>]</div><hr>")]
     [TestCase("{{ include_join [] ', ' }}|{{ include_join null ', ' }}|{{ include 'empty' }}", "||")]
+    [TestCase("{{ include 'tpl' | object.eval_template }}", "[[<b>]]")]
     public async Task ValueEncoderShouldNotBeTiedToHtml(string text, string expected)
     {
         var template = Template.Parse(text);
@@ -106,6 +128,20 @@ public class TestValueEncoder
 
         TextAssert.AreEqual(expected, template.Render(CreateContext(value => $"[{value}]")));
         TextAssert.AreEqual(expected, await template.RenderAsync(CreateContext(value => $"[{value}]")));
+    }
+
+    [Test]
+    public async Task ValueEncoderShouldNotEncodeAwaitedRawString()
+    {
+        var template = Template.Parse("<p>{{ fetch_raw }}</p>");
+        var context = CreateContext(WebUtility.HtmlEncode);
+        ((ScriptObject)context.CurrentGlobal!).Import("fetch_raw", new Func<Task<ScriptRawString>>(async () =>
+        {
+            await Task.Delay(1);
+            return new ScriptRawString("<b>safe</b>");
+        }));
+
+        TextAssert.AreEqual("<p><b>safe</b></p>", await template.RenderAsync(context));
     }
 
     [Test]
@@ -122,11 +158,96 @@ public class TestValueEncoder
     }
 
     [Test]
-    public void ValueEncoderReturningNullShouldWriteNothing()
+    public async Task ValueEncoderReturningNullShouldWriteNothing()
     {
         var template = Template.Parse("a{{ name }}b");
 
         TextAssert.AreEqual("ab", template.Render(CreateContext(_ => null)));
+        TextAssert.AreEqual("ab", await template.RenderAsync(CreateContext(_ => null)));
+    }
+
+    [Test]
+    public void ValueEncoderShouldBePreservedAcrossReset()
+    {
+        var template = Template.Parse("<p>{{ name }}</p>");
+        var context = CreateContext(WebUtility.HtmlEncode);
+
+        TextAssert.AreEqual("<p>&lt;b&gt;</p>", template.Render(context));
+
+        context.Reset();
+        Assert.That(context.ValueEncoder, Is.Not.Null);
+        context.PushGlobal(new ScriptObject { ["name"] = "<i>" });
+
+        TextAssert.AreEqual("<p>&lt;i&gt;</p>", template.Render(context));
+    }
+
+    [Test]
+    public async Task ValueEncoderShouldEnforceOutputLimitWhenEncodingExpandsValue()
+    {
+        var template = Template.Parse("{{ name }}");
+
+        // Truncate mode: "<<<" (3 chars) expands to "&lt;&lt;&lt;" (12 chars), exceeding OutputLimit 8
+        var truncateSync = new TemplateContext
+        {
+            LimitToString = 100,
+            OutputLimit = 8,
+            OnOutputLimit = ScriptLimitBehavior.Truncate,
+            ValueEncoder = WebUtility.HtmlEncode
+        };
+        truncateSync.PushGlobal(new ScriptObject { ["name"] = "<<<" });
+        TextAssert.AreEqual("&lt;&lt;...", template.Render(truncateSync));
+
+        var truncateAsync = new TemplateContext
+        {
+            LimitToString = 100,
+            OutputLimit = 8,
+            OnOutputLimit = ScriptLimitBehavior.Truncate,
+            ValueEncoder = WebUtility.HtmlEncode
+        };
+        truncateAsync.PushGlobal(new ScriptObject { ["name"] = "<<<" });
+        TextAssert.AreEqual("&lt;&lt;...", await template.RenderAsync(truncateAsync));
+
+        // Throw mode: custom encoder expanding beyond OutputLimit throws in both Render and RenderAsync
+        var throwSync = new TemplateContext
+        {
+            LimitToString = 100,
+            OutputLimit = 8,
+            OnOutputLimit = ScriptLimitBehavior.Throw,
+            ValueEncoder = _ => new string('x', 50)
+        };
+        throwSync.PushGlobal(new ScriptObject { ["name"] = "a" });
+        Assert.Throws<ScriptRuntimeException>(() => template.Render(throwSync));
+
+        var throwAsync = new TemplateContext
+        {
+            LimitToString = 100,
+            OutputLimit = 8,
+            OnOutputLimit = ScriptLimitBehavior.Throw,
+            ValueEncoder = _ => new string('x', 50)
+        };
+        throwAsync.PushGlobal(new ScriptObject { ["name"] = "a" });
+        Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(throwAsync));
+    }
+
+    [Test]
+    public void ValueEncoderShouldRespectLimitToStringBeforeEncoding()
+    {
+        var encoderCalled = false;
+        var context = new TemplateContext
+        {
+            LimitToString = 5,
+            OutputLimit = 100,
+            OnStringLimit = ScriptLimitBehavior.Throw,
+            ValueEncoder = value =>
+            {
+                encoderCalled = true;
+                return WebUtility.HtmlEncode(value);
+            }
+        };
+        context.PushGlobal(new ScriptObject { ["name"] = "<<<<<<" });
+
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ name }}").Render(context));
+        Assert.That(encoderCalled, Is.False);
     }
 
     [Test]
@@ -136,25 +257,45 @@ public class TestValueEncoder
     }
 
     [Test]
-    public void ValueEncoderShouldApplyToLiquidTemplates()
+    public async Task ValueEncoderShouldApplyToLiquidTemplates()
     {
         var template = Template.ParseLiquid("<p>{{ name }}</p>{% capture x %}<i>{{ name }}</i>{% endcapture %}{{ x }}{% include 'part' %}|{{ name | escape }}|{{ name | string.raw }}");
         Assert.That(template.HasErrors, Is.False, template.Messages.ToString());
 
-        var context = new LiquidTemplateContext { TemplateLoader = new Loader(), ValueEncoder = WebUtility.HtmlEncode };
-        context.PushGlobal(new ScriptObject { ["name"] = "<b>" });
+        var syncContext = new LiquidTemplateContext { TemplateLoader = new Loader(), ValueEncoder = WebUtility.HtmlEncode };
+        syncContext.PushGlobal(new ScriptObject { ["name"] = "<b>" });
+        TextAssert.AreEqual("<p>&lt;b&gt;</p><i>&lt;b&gt;</i><div>&lt;b&gt;</div>|&amp;lt;b&amp;gt;|<b>", template.Render(syncContext));
 
-        TextAssert.AreEqual("<p>&lt;b&gt;</p><i>&lt;b&gt;</i><div>&lt;b&gt;</div>|&amp;lt;b&amp;gt;|<b>", template.Render(context));
+        var asyncContext = new LiquidTemplateContext { TemplateLoader = new Loader(), ValueEncoder = WebUtility.HtmlEncode };
+        asyncContext.PushGlobal(new ScriptObject { ["name"] = "<b>" });
+        TextAssert.AreEqual("<p>&lt;b&gt;</p><i>&lt;b&gt;</i><div>&lt;b&gt;</div>|&amp;lt;b&amp;gt;|<b>", await template.RenderAsync(asyncContext));
     }
 
     [Test]
-    public void ScriptRawStringShouldExposeItsText()
+    public void ScriptRawStringShouldExposeItsTextAndValueSemantics()
     {
         var raw = new ScriptRawString("<b>");
+        var same = new ScriptRawString("<b>");
+        var other = new ScriptRawString("<i>");
 
         Assert.That(raw.Text, Is.EqualTo("<b>"));
         Assert.That(raw.ToString(), Is.EqualTo("<b>"));
+        Assert.That(raw.Equals(same), Is.True);
+        Assert.That(raw.Equals((object)same), Is.True);
+        Assert.That(raw.GetHashCode(), Is.EqualTo(same.GetHashCode()));
+        Assert.That(raw.Equals(other), Is.False);
+        Assert.That(raw.Equals((object)"<b>"), Is.False);
+        Assert.That(raw.CompareTo(same), Is.EqualTo(0));
+        Assert.That(raw.CompareTo(other), Is.LessThan(0));
+        Assert.That(other.CompareTo(raw), Is.GreaterThan(0));
+        Assert.That(raw.CompareTo(null), Is.GreaterThan(0));
+        Assert.That(((IComparable)raw).CompareTo(null), Is.GreaterThan(0));
+        Assert.That(((IComparable)raw).CompareTo(same), Is.EqualTo(0));
+        Assert.Throws<ArgumentException>(() => ((IComparable)raw).CompareTo("<b>"));
+        Assert.That(raw.Equals((ScriptRawString?)null), Is.False);
+        Assert.That(same.Equals((object?)null), Is.False);
         Assert.Throws<ArgumentNullException>(() => _ = new ScriptRawString(null!));
+        Assert.Throws<ArgumentNullException>(() => Functions.StringFunctions.Raw(null!, "<b>"));
     }
 
     private static TemplateContext CreateContext(Func<string, string?>? encoder)
@@ -171,7 +312,7 @@ public class TestValueEncoder
         globals.Import("render", new Func<TemplateContext, ScriptRawString>(context =>
             new ScriptRawString(context.RenderTemplate(Template.Parse("<div>{{ name }}</div>"), new ScriptArray(), null))));
 
-        var context = new TemplateContext { TemplateLoader = new Loader(), ValueEncoder = encoder };
+        var context = new TemplateContext { TemplateLoader = new Loader(), ValueEncoder = encoder, NewLine = "\n" };
         context.PushGlobal(globals);
         return context;
     }
@@ -191,6 +332,9 @@ public class TestValueEncoder
             {
                 "separator" => "<hr>",
                 "empty" => string.Empty,
+                "tpl" => "{{ '{{ name }}' }}",
+                "num" => "12",
+                "nested" => "<article>{{ include 'part' }}</article>",
                 _ => "<div>{{ name }}</div>",
             };
         }

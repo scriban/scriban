@@ -1052,10 +1052,10 @@ namespace Scriban
             var type = target.GetType();
             if (!_memberAccessors.TryGetValue(type, out var accessor))
             {
-                // Function values (and raw delegates) are opaque: never expose their .NET internals
-                // (delegate target/closure, MethodInfo, script AST...) to templates.
+                // Function values (and raw delegates) and ScriptRawString values are opaque: never expose their .NET internals
+                // (delegate target/closure, MethodInfo, script AST, raw text property...) to templates, and avoid reflection.
                 // Script objects that are also functions (e.g `date`) keep their script members.
-                accessor = (target is Delegate || (target is IScriptCustomFunction && target is not IScriptObject))
+                accessor = (target is Delegate || target is ScriptRawString || (target is IScriptCustomFunction && target is not IScriptObject))
                     ? NullAccessor.Default
                     : GetMemberAccessorImpl(target) ?? NullAccessor.Default;
                 _memberAccessors.Add(type, accessor);

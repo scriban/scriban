@@ -59,5 +59,15 @@ if (encoded != "\"x\"|YWJjZA==|&amp;|a%20b|a%20b|a<br />\n")
     throw new InvalidOperationException("Guarded encoding builtin failed.");
 }
 
+// 7. ValueEncoder, string.raw, capture, and opaque ScriptRawString member access without reflection.
+var encoderContext = new TemplateContext { ValueEncoder = System.Net.WebUtility.HtmlEncode };
+encoderContext.PushGlobal(new ScriptObject { ["name"] = "<b>" });
+var encodedTemplate = Template.Parse("<p>{{ name }}</p>{{ capture x }}<i>{{ name }}</i>{{ end }}{{ x }}{{ x.text }}{{ '<em>ok</em>' | string.raw }}")
+    .Render(encoderContext);
+if (encodedTemplate != "<p>&lt;b&gt;</p><i>&lt;b&gt;</i><em>ok</em>")
+{
+    throw new InvalidOperationException($"ValueEncoder AOT test failed: {encodedTemplate}");
+}
+
 Console.WriteLine("AOT test passed!");
 return 0;

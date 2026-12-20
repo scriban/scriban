@@ -573,6 +573,7 @@ namespace Scriban.Functions
         /// </remarks>
         public static object? Raw(TemplateContext context, string? text)
         {
+            if (context is null) throw new ArgumentNullException(nameof(context));
             return text is null ? null : context.ToRawText(text);
         }
 

@@ -28,7 +28,7 @@ namespace Scriban.Runtime
 #else
     internal
 #endif
-    sealed class ScriptRawString : IScriptCustomBinaryOperation
+    sealed class ScriptRawString : IScriptCustomBinaryOperation, IEquatable<ScriptRawString>, IComparable<ScriptRawString>, IComparable
     {
         /// <summary>
         /// Initializes a new instance of the <see cref="ScriptRawString"/> class.
@@ -53,6 +53,26 @@ namespace Scriban.Runtime
         {
             result = ScriptBinaryExpression.Evaluate(context, span, op, leftSpan, ToText(leftValue), rightSpan, ToText(rightValue));
             return true;
+        }
+
+        /// <inheritdoc />
+        public bool Equals(ScriptRawString? other) => other is not null && string.Equals(Text, other.Text, StringComparison.Ordinal);
+
+        /// <inheritdoc />
+        public override bool Equals(object? obj) => Equals(obj as ScriptRawString);
+
+        /// <inheritdoc />
+        public override int GetHashCode() => Text.GetHashCode();
+
+        /// <inheritdoc />
+        public int CompareTo(ScriptRawString? other) => other is null ? 1 : string.CompareOrdinal(Text, other.Text);
+
+        /// <inheritdoc />
+        int IComparable.CompareTo(object? obj)
+        {
+            if (obj is null) return 1;
+            if (obj is ScriptRawString other) return CompareTo(other);
+            throw new ArgumentException($"Object must be of type {nameof(ScriptRawString)}.", nameof(obj));
         }
 
         /// <inheritdoc />
