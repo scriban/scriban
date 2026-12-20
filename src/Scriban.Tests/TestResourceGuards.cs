@@ -688,18 +688,36 @@ public class TestResourceGuards
         }
         Assert.AreEqual(42, ArrayFunctions.First(validRange));
 
-        // Even with RecursiveLimit = 0 (logical limit disabled), EnsureSufficientExecutionStack protects against StackOverflowException
+        // Even with RecursiveLimit = 0 (logical limit disabled), EnsureSufficientExecutionStack protects against StackOverflowException.
+        // Run on a bounded-stack thread so the check triggers deterministically on platforms with large default stacks (e.g. 8 MB on Linux).
         var context = new TemplateContext { RecursiveLimit = 0, LoopLimit = 0 };
         var deep = new ScriptRange(new object?[] { 7 }, context, default, 1);
         for (var i = 0; i < 6000; i++)
         {
             deep = ScriptRange.Concat(context, default, deep, deep)!;
         }
-        var stackEx = Assert.Throws<ScriptRuntimeException>(() => ArrayFunctions.First(deep));
-        StringAssert.Contains("stack overflow", stackEx!.Message);
+        Exception? caughtOnWorker = null;
+        object? validResultAfterFailure = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                ArrayFunctions.First(deep);
+            }
+            catch (Exception ex)
+            {
+                caughtOnWorker = ex;
+            }
 
-        // Subsequent enumeration on the same thread still works cleanly
-        Assert.AreEqual(42, ArrayFunctions.First(validRange));
+            // Subsequent enumeration on the same thread still works cleanly
+            validResultAfterFailure = ArrayFunctions.First(validRange);
+        }, maxStackSize: 256 * 1024);
+        worker.Start();
+        worker.Join();
+
+        Assert.IsInstanceOf<ScriptRuntimeException>(caughtOnWorker);
+        StringAssert.Contains("stack overflow", caughtOnWorker!.Message);
+        Assert.AreEqual(42, validResultAfterFailure);
 
         // BinaryOr, BinaryAnd, and Transform also enforce depth limits
         var orRange = new ScriptRange(new object?[] { 1 });
