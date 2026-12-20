@@ -21,6 +21,7 @@ String functions available through the builtin object 'string`.
 - [`string.lstrip`](#stringlstrip)
 - [`string.pluralize`](#stringpluralize)
 - [`string.prepend`](#stringprepend)
+- [`string.raw`](#stringraw)
 - [`string.remove`](#stringremove)
 - [`string.remove_first`](#stringremove_first)
 - [`string.remove_last`](#stringremove_last)
@@ -503,6 +504,42 @@ The two strings concatenated
 > **output**
 ```html
 Hello World
+```
+
+### `string.raw`
+
+```
+string.raw <text>
+```
+
+#### Description
+
+Marks a string as raw text, so that it is written as-is instead of being encoded by `TemplateContext.ValueEncoder`.
+
+#### Arguments
+
+- `text`: The input string
+
+#### Returns
+
+The input string as raw text, or null if the input is null.
+
+#### Exceptions
+
+- `System.ArgumentNullException`: The template context is null.
+
+#### Examples
+
+Only use this function with a text that is safe to write as-is. A function or an operator that builds a new
+text from a raw text returns a regular value. Without a `TemplateContext.ValueEncoder`, values are not
+encoded and this function returns the input string unchanged.
+> **input** [Try out](/?template=%7B%7B%20%22%3Cb%3Ebold%3C%2Fb%3E%22%20%7C%20string.raw%20%7D%7D&model=%7B%7D)
+```scriban-html
+{{ "{{" }} "<b>bold</b>" | string.raw {{ "}}" }}
+```
+> **output**
+```html
+<b>bold</b>
 ```
 
 ### `string.remove`

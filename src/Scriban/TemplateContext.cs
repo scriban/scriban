@@ -360,6 +360,21 @@ namespace Scriban
         public IScriptOutput Output => _output;
 
         /// <summary>
+        /// Gets or sets a function that encodes the text of every value written by a template (e.g. <c>{{ value }}</c>).
+        /// Default is <c>null</c>: values are written as-is.
+        /// </summary>
+        /// <remarks>
+        /// The text of the template itself is never encoded, nor is a text that it has already rendered: while this
+        /// property is set, <c>capture</c>, <c>include</c>, <c>include_join</c> and <c>object.eval_template</c> give
+        /// a <see cref="ScriptRawString"/>. A template opts out for a single value with <c>string.raw</c>, and a
+        /// custom function by returning a <see cref="ScriptRawString"/>. Any other value is converted to a string and
+        /// passed to this function, including a text built from an already rendered text by a function or an operator.
+        /// If this function returns <c>null</c>, nothing is written. Set this property before rendering: a text
+        /// rendered without it is a regular value.
+        /// </remarks>
+        public Func<string, string?>? ValueEncoder { get; set; }
+
+        /// <summary>
         /// Gets or sets a boolean indicating if the runtime is running in scientific mode.
         /// </summary>
         public bool UseScientific { get; set; }
@@ -744,7 +759,7 @@ namespace Scriban
         }
 
         /// <summary>
-        /// Writes an object value to the current <see cref="Output"/>.
+        /// Writes an object value to the current <see cref="Output"/>, encoded with <see cref="ValueEncoder"/> when it is set.
         /// </summary>
         /// <param name="span">The span of the object to render.</param>
         /// <param name="textAsObject">The text as object.</param>
@@ -756,10 +771,42 @@ namespace Scriban
                 var text = ObjectToString(textAsObject);
                 if (text is not null)
                 {
-                    Write(text);
+                    Write(EncodeValue(textAsObject, text));
                 }
             }
             return this;
+        }
+
+        /// <summary>
+        /// Encodes the text of a value with <see cref="ValueEncoder"/>, unless the value is a text to write as-is.
+        /// </summary>
+        /// <param name="value">The value.</param>
+        /// <param name="text">The text of the value.</param>
+        /// <returns>The text to write to the output.</returns>
+        internal string? EncodeValue(object? value, string text)
+        {
+            var encoder = ValueEncoder;
+            return encoder is null || value is ScriptRawString ? text : encoder(text);
+        }
+
+        /// <summary>
+        /// Returns a text rendered by a template as a value that <see cref="ValueEncoder"/> does not encode again.
+        /// </summary>
+        /// <param name="text">The rendered text.</param>
+        /// <returns>The text when there is no <see cref="ValueEncoder"/>, otherwise a <see cref="ScriptRawString"/>.</returns>
+        internal object ToRawText(string text)
+        {
+            return ValueEncoder is null ? text : new ScriptRawString(text);
+        }
+
+        /// <summary>
+        /// Returns the output of a capture as a value that <see cref="ValueEncoder"/> does not encode again.
+        /// </summary>
+        /// <param name="output">The captured output.</param>
+        /// <returns>The output when there is no <see cref="ValueEncoder"/>, otherwise a <see cref="ScriptRawString"/>.</returns>
+        internal object ToRawText(IScriptOutput output)
+        {
+            return ValueEncoder is null ? output : new ScriptRawString(output.ToString() ?? string.Empty);
         }
 
         private void ResetOutputLimitTracking()
@@ -1005,10 +1052,10 @@ namespace Scriban
             var type = target.GetType();
             if (!_memberAccessors.TryGetValue(type, out var accessor))
             {
-                // Function values (and raw delegates) are opaque: never expose their .NET internals
-                // (delegate target/closure, MethodInfo, script AST...) to templates.
+                // Function values (and raw delegates) and ScriptRawString values are opaque: never expose their .NET internals
+                // (delegate target/closure, MethodInfo, script AST, raw text property...) to templates, and avoid reflection.
                 // Script objects that are also functions (e.g `date`) keep their script members.
-                accessor = (target is Delegate || (target is IScriptCustomFunction && target is not IScriptObject))
+                accessor = (target is Delegate || target is ScriptRawString || (target is IScriptCustomFunction && target is not IScriptObject))
                     ? NullAccessor.Default
                     : GetMemberAccessorImpl(target) ?? NullAccessor.Default;
                 _memberAccessors.Add(type, accessor);
@@ -1125,11 +1172,11 @@ namespace Scriban
                 throw new ScriptRuntimeException(span, $"Exceeding recursive depth limit, near to stack overflow");
             }
 
-            _callDepth++;
-            if (RecursiveLimit != 0 && _callDepth > RecursiveLimit)
+            if (RecursiveLimit != 0 && _callDepth >= RecursiveLimit)
             {
                 throw new ScriptRuntimeException(span, $"Exceeding number of recursive depth limit `{RecursiveLimit}` for node: `{node}`"); // unit test: 305-func-error2.txt
             }
+            _callDepth++;
         }
 
         public void ExitRecursive(ScriptNode? node)

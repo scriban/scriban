@@ -1483,8 +1483,10 @@ This would output all templates separated by the template separator.html encapsu
 
 Note
 
-If the result of the separated templates is empty, the prefix and suffix will not be output.
+The prefix and suffix are included even for an empty list of template names.
 The result of this function can also be stored in a variable.
+
+When the values written by a template are [encoded](../runtime/safe-runtime#encoding-the-values-written-by-a-template), nonempty plain separators and delimiters are encoded too. Use the `tpl:` form to output markup between the templates.
 
 
 ### 9.12 `ret <expression>?`

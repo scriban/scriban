@@ -73,6 +73,11 @@ namespace Scriban.Functions
         {
             if (value is null) return null;
 
+            if (value is ScriptRawString raw)
+            {
+                value = raw.Text;
+            }
+
             if (value is string templateStr)
             {
                 // A string evaluating itself recurses: bound it by RecursiveLimit like include
@@ -135,6 +140,11 @@ namespace Scriban.Functions
         {
             if (value is null) return null;
 
+            if (value is ScriptRawString raw)
+            {
+                value = raw.Text;
+            }
+
             if (value is string templateStr)
             {
                 // A template evaluating itself recurses: bound it by RecursiveLimit like include
@@ -156,7 +166,7 @@ namespace Scriban.Functions
                     {
                         context.PopOutput();
                     }
-                    return output.ToString();
+                    return context.ToRawText(output.ToString());
                 }
                 catch (Exception ex)
                 {

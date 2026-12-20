@@ -85,6 +85,7 @@ The following table lists the main `TemplateContext` properties that influence r
 | `RegexTimeOut` | `10s` | Maximum execution time for built-in regex operations. Set it to `System.Text.RegularExpressions.Regex.InfiniteMatchTimeout` to disable regex timeouts. |
 | `CancellationToken` | `CancellationToken.None` | Allows rendering/evaluation to be cancelled. Scriban checks this token during evaluation and throws `ScriptAbortException` when cancellation is requested. The other limits bound individual operations but not the total CPU time of a render (for example, recursive functions can make an exponential number of calls within `RecursiveLimit`): for untrusted templates, use a token with a timeout (e.g `new CancellationTokenSource(TimeSpan.FromSeconds(2)).Token`). |
 | `EnableOutput` | `true` | Enables writes to `TemplateContext.Output`. `Template.Evaluate(...)` temporarily disables it so expressions can be evaluated without producing rendered output. |
+| `ValueEncoder` | `null` | Optional function that encodes the text of every value written by a template, for example to HTML-encode it. The text of the template itself and the text it has already rendered are not encoded. See [Encoding the values written by a template](#encoding-the-values-written-by-a-template). |
 | `EnableBreakAndContinueAsReturnOutsideLoop` | `false` | Makes `break` and `continue` behave like a return when they appear outside a loop. This is primarily used for Liquid compatibility. |
 | `EnableRelaxedTargetAccess` | `false` | Lets member/indexer access on a `null` target return `null` instead of throwing. This is broader than using the `?.` operator at a single call site. |
 | `EnableRelaxedMemberAccess` | `true` | Lets missing members or dictionary-style keys on an existing object return `null` instead of throwing. |
@@ -151,6 +152,86 @@ UTF-16 characters.
 Internal HTML and JSON escape buffers can be up to about six times the input length.
 Host-provided formatters and serializer hooks remain trusted .NET code and can allocate
 outside these bounds.
+
+### Encoding the values written by a template
+
+Scriban is not tied to an output format, so by default a value is written as-is: if `name` is
+`<script>alert(1)</script>`, the template `<p>{{ "{{" }} name {{ "}}" }}</p>` writes that markup. When templates
+produce HTML, XML or any other format with reserved characters, and values can come from an untrusted
+source, set `TemplateContext.ValueEncoder` to encode every value written by a template:
+
+```csharp
+var context = new TemplateContext { ValueEncoder = System.Net.WebUtility.HtmlEncode };
+context.PushGlobal(new ScriptObject { ["name"] = "<script>alert(1)</script>" });
+
+var template = Template.Parse("<p>{{ "{{" }} name {{ "}}" }}</p>");
+// Prints `<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>`
+Console.WriteLine(template.Render(context));
+```
+
+The function receives the text of a value and returns the text to write, so it can be any encoder:
+`WebUtility.HtmlEncode`, `HtmlEncoder.Default.Encode`, or your own function for another format.
+`Render` and `RenderAsync` apply it in the same way. `Template.Evaluate` does not write the value it
+returns, so that value is not encoded.
+
+A template writes two kinds of text, and only the second one is encoded:
+
+- **Text of the template**: the text outside of code blocks, including the text written by a `func`
+  function or a `wrap` block, and the text that the template has already rendered, which is the result of
+  `capture`, `include`, `include_join` and `object.eval_template`. The values written inside them are
+  encoded once, when they are rendered.
+- **Values**: everything else that a code block writes, such as a variable, a string literal, the result
+  of an expression or of a function, and a value returned by `ret`. A number, a date, an array or an
+  object is converted to a string first.
+
+To write a value as-is, a template marks it with [`string.raw`](../builtins/string.md#stringraw), and a
+custom function returns a `ScriptRawString`. Only do it for a text that is already safe:
+
+```scriban-html
+{{ "{{" }} capture title {{ "}}" }}<h1>{{ "{{" }} name {{ "}}" }}</h1>{{ "{{" }} end {{ "}}" }}
+{{ "{{" }} title {{ "}}" }}
+{{ "{{" }} include 'footer' {{ "}}" }}
+{{ "{{" }} comment | html.escape | html.newline_to_br | string.raw {{ "}}" }}
+```
+
+A few rules follow from this distinction:
+
+- A text stays as-is only while it is passed around unchanged. A function or an operator that builds a new
+  text from it returns a regular value, so `{{ "{{" }} include 'menu' | string.upcase {{ "}}" }}` is encoded. Append
+  `| string.raw` when the result is still safe.
+- The encoder also applies to a value that is already escaped: with an HTML encoder,
+  `{{ "{{" }} name | html.escape {{ "}}" }}` is encoded twice, and so is `escape` in a Liquid template. Remove the
+  explicit call, or append `| string.raw`.
+- `include_join` encodes nonempty plain separators and delimiters, even those marked with `string.raw`.
+  The `tpl:` prefix selects a template instead, so only allow trusted template names. With an encoder
+  set, the join throws if the combined text exceeds a positive `LimitToString`, even before it is written.
+- The argument of `object.eval_template` is the text of a template, not a value: it is not encoded. Both
+  `object.eval` and `object.eval_template` unwrap a `ScriptRawString`, so `include`, `capture` and
+  `string.raw` results can be evaluated directly. Only evaluate trusted code: encoding values does not
+  prevent them from containing template expressions.
+- While a `ValueEncoder` is set, `capture`, `include`, `include_join` and `object.eval_template` give a
+  `ScriptRawString`. It is a rendered text and not a string, as the result of `capture` never was:
+  `object.typeof`, `.size`, indexing, iteration, `object.default` and `object.to_json` do not see a string,
+  and `.empty?`, `empty` and `blank` never find it empty. `array.uniq` and `array.contains` compare raw
+  values by their text but distinguish them from plain strings. `array.sort` sorts raw values by ordinal
+  text and cannot mix them with plain strings. Compare a raw text with `""` or pass it to a string
+  function such as `string.size` to inspect it, and concatenate it with `""` to get a string.
+- Set `ValueEncoder` before rendering, and keep it while a text rendered with it is in use: a
+  `ScriptRawString` is written as-is whatever the current encoder is. A text that was rendered while no
+  encoder was set, such as a capture kept from an earlier render, is a regular value and is encoded.
+  `TemplateContext.Reset()` preserves `ValueEncoder`.
+- `ValueEncoder` runs after string conversion (`LimitToString`), and the encoded text counts toward
+  `OutputLimit` when written.
+- A custom function that renders a template itself returns the result as a `ScriptRawString` only when
+  the values in it were encoded: render it with `TemplateContext.RenderTemplate`, or with a context that
+  has the same `ValueEncoder`. `template.Render(model)` creates a context without one. A text that a
+  custom function writes with `TemplateContext.Write(string)` or to `TemplateContext.Output` is not
+  encoded.
+
+An encoder protects one output context. HTML-encoding is suitable for ordinary HTML text and quoted
+text attributes such as `title`. It does not make a value safe in script, CSS, event handlers, `srcdoc`,
+unquoted attributes, or as a whole URL in `href` or `src`. Validate or encode values for their specific
+context. Templates themselves must be trusted: they can write literal markup or use `string.raw`.
 
 ### Reusing a context
 

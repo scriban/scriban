@@ -208,8 +208,11 @@ namespace Scriban.Syntax
                     {
                         if (leftValue is string || rightValue is string || leftValue is char || rightValue is char)
                         {
+                            // This path runs before custom binary operations, including ScriptRawString.TryEvaluate.
                             if (leftValue is char leftChar) leftValue = leftChar.ToString(context.CurrentCulture);
+                            else if (leftValue is ScriptRawString leftRaw) leftValue = leftRaw.Text;
                             if (rightValue is char rightChar) rightValue = rightChar.ToString(CultureInfo.InvariantCulture);
+                            else if (rightValue is ScriptRawString rightRaw) rightValue = rightRaw.Text;
 
                             return CalculateToString(context, span, op, leftSpan, leftValue, rightSpan, rightValue);
                         }
