@@ -324,6 +324,25 @@ namespace Scriban.Tests
                 TestParser.AssertTemplate("text(1,17) : error : Invalid number of arguments `0` passed to `string.slice1` while expecting `2` arguments", "{{ string.slice1 }}");
             }
 
+            [TestCase(-4, "test")]
+            [TestCase(-5, "")]
+            [TestCase(-6, "")]
+            [TestCase(-7, "")]
+            [TestCase(-10, "")]
+            public void TestSliceNegativeStartWithoutLength(int start, string expected)
+            {
+                Assert.That(StringFunctions.Slice("test", start), Is.EqualTo(expected));
+            }
+
+            [TestCase(1, -1)]
+            [TestCase(0, -4)]
+            [TestCase(-2, -1)]
+            public void TestSliceNegativeLength(int start, int length)
+            {
+                Assert.That(StringFunctions.Slice("test", start, length), Is.EqualTo(string.Empty));
+                TestParser.AssertTemplate("[]", $"[{{{{ 'test' | string.slice ({start}) ({length}) }}}}]");
+            }
+
             [TestCase("tr-TR")]
             [TestCase("az-Latn-AZ")]
             [TestCase("en-US")]

@@ -727,12 +727,13 @@ string.slice <text> <start> <length>?
 
 The slice returns a substring, starting at the specified index. An optional second parameter can be passed to specify the length of the substring.
 If no second parameter is given, a substring with the remaining characters will be returned.
+A negative `start` counts from the end of the string. An empty string is returned when `length` is negative, or when no `length` is given and `start` is before the beginning of the string.
 
 #### Arguments
 
 - `text`: The input string
 - `start`: The starting index character where the slice should start from the input `text` string
-- `length`: The number of character. Default is 0, meaning that the remaining of the string will be returned.
+- `length`: The number of characters. If not specified, the remaining of the string will be returned.
 
 #### Returns
 

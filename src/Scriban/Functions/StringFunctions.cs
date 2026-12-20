@@ -773,10 +773,11 @@ namespace Scriban.Functions
         /// <summary>
         /// The slice returns a substring, starting at the specified index. An optional second parameter can be passed to specify the length of the substring.
         /// If no second parameter is given, a substring with the remaining characters will be returned.
+        /// A negative `start` counts from the end of the string. An empty string is returned when `length` is negative, or when no `length` is given and `start` is before the beginning of the string.
         /// </summary>
         /// <param name="text">The input string</param>
         /// <param name="start">The starting index character where the slice should start from the input `text` string</param>
-        /// <param name="length">The number of character. Default is 0, meaning that the remaining of the string will be returned.</param>
+        /// <param name="length">The number of characters. If not specified, the remaining of the string will be returned.</param>
         /// <returns>The input string sliced</returns>
         /// <remarks>
         /// ```scriban-html
@@ -794,7 +795,7 @@ namespace Scriban.Functions
         /// </remarks>
         public static string Slice(string? text, int start, int? length = null)
         {
-            if (text is null || text.Length == 0 || start >= text.Length)
+            if (text is null || text.Length == 0 || start >= text.Length || length < 0)
             {
                 return string.Empty;
             }
@@ -806,6 +807,11 @@ namespace Scriban.Functions
 
             if (!length.HasValue)
             {
+                // A start before the beginning of the text has no remaining characters
+                if (start < 0)
+                {
+                    return string.Empty;
+                }
                 length = text.Length;
             }
 
