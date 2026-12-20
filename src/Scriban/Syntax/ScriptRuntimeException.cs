@@ -30,6 +30,8 @@ namespace Scriban.Syntax
         public ScriptRuntimeException(SourceSpan span, string message, Exception? innerException) : base(message, innerException)
         {
             Span = span;
+            // Keep cancellation and limit semantics when adding source context (e.g. include loaders).
+            IsLimitException = innerException is not null && IsLimitOrAbortException(innerException);
         }
 
         internal bool IsLimitException { get; set; }

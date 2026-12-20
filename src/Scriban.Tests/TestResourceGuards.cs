@@ -1839,6 +1839,31 @@ public class TestResourceGuards
     }
 
     [Test]
+    public void StandaloneToStringPreservesObjectsInsideHostValues()
+    {
+        var child = new ScriptObject { ["x"] = 1 };
+        var parent = new ScriptObject { ["wrapped"] = Tuple.Create(child) };
+
+        Assert.AreEqual("{wrapped: ({x: 1})}", parent.ToString());
+    }
+
+    private sealed class CancelledValue
+    {
+        public override string ToString() => throw new OperationCanceledException();
+    }
+
+    [Test]
+    public void ErrorFormattingPropagatesHostCancellationAndRestoresContext()
+    {
+        var context = new TemplateContext { LimitToString = 12, OnStringLimit = ScriptLimitBehavior.Throw };
+
+        Assert.Throws<OperationCanceledException>(() => context.FormatErrorValue(new CancelledValue()));
+        Assert.AreEqual(12, context.LimitToString);
+        Assert.AreEqual(ScriptLimitBehavior.Throw, context.OnStringLimit);
+        Assert.AreEqual("ok", context.ObjectToString("ok"));
+    }
+
+    [Test]
     public async Task RenderRuntimeExceptionDoesNotSwallowCancellationSyncAndAsync()
     {
         var template = Template.Parse("{{ for i in 1..100; i; end }}");

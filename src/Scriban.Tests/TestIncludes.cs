@@ -31,6 +31,33 @@ namespace Scriban.Tests
                 => ValueTask.FromResult(Load(context, callerSpan, templatePath));
         }
 
+        private sealed class CancelledLoader : ITemplateLoader
+        {
+            public string GetPath(TemplateContext context, SourceSpan callerSpan, string templateName) => templateName;
+
+            public string Load(TemplateContext context, SourceSpan callerSpan, string templatePath)
+                => throw new OperationCanceledException();
+
+            public ValueTask<string?> LoadAsync(TemplateContext context, SourceSpan callerSpan, string templatePath)
+                => ValueTask.FromCanceled<string?>(new System.Threading.CancellationToken(true));
+        }
+
+        [Test]
+        public void IncludePropagatesLoaderCancellationSyncAndAsync()
+        {
+            var template = Template.Parse("{{ include 'header' }}");
+            static TemplateContext CreateContext() => new TemplateContext
+            {
+                TemplateLoader = new CancelledLoader(),
+                RenderRuntimeException = TemplateContext.RenderRuntimeExceptionDefault
+            };
+
+            var sync = Assert.Throws<ScriptRuntimeException>(() => template.Render(CreateContext()));
+            Assert.IsInstanceOf<OperationCanceledException>(sync!.InnerException);
+            var asyncError = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(CreateContext()));
+            Assert.IsInstanceOf<OperationCanceledException>(asyncError!.InnerException);
+        }
+
         [Test]
         public void IncludeShouldNotThrowWhenStrictVariablesSet()
         {

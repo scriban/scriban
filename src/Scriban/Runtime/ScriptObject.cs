@@ -398,11 +398,9 @@ namespace Scriban.Runtime
         [ThreadStatic]
         private static HashSet<ScriptObject>? _activeToString;
 
+        // A host value's ToString can re-enter ScriptObject formatting without a format provider.
         [ThreadStatic]
-        private static int _standaloneToStringLimit;
-
-        [ThreadStatic]
-        private static int _standaloneToStringDepth;
+        private static int? _standaloneToStringLimit;
 
         internal string ToStringCore(IFormatProvider? formatProvider)
         {
@@ -451,20 +449,9 @@ namespace Scriban.Runtime
 
             // Standalone ToString (without TemplateContext): enforce DefaultLimitToString across the whole
             // object graph so shared-reference DAGs cannot expand exponentially and exhaust memory.
-            var isTopLevel = _standaloneToStringDepth == 0;
-            var limit = isTopLevel ? TemplateContext.DefaultLimitToString : _standaloneToStringLimit;
+            var limit = _standaloneToStringLimit ?? TemplateContext.DefaultLimitToString;
             var standaloneResult = new StringBuilder();
-            _standaloneToStringDepth++;
-            bool completed;
-            try
-            {
-                completed = AppendStandalone(standaloneResult, formatProvider, active, limit);
-            }
-            finally
-            {
-                _standaloneToStringDepth--;
-            }
-            if (!completed && isTopLevel)
+            if (!AppendStandalone(standaloneResult, formatProvider, active, limit) && _standaloneToStringLimit is null)
             {
                 standaloneResult.Append("...");
             }
@@ -511,24 +498,22 @@ namespace Scriban.Runtime
                     {
                         if (!Append(text)) return false;
                     }
-                    else if (value is IFormattable formattable)
+                    else
                     {
                         var previousLimit = _standaloneToStringLimit;
                         _standaloneToStringLimit = Math.Max(0, limit - result.Length);
                         string? formatted;
                         try
                         {
-                            formatted = formattable.ToString(null, formatProvider);
+                            formatted = value is IFormattable formattable
+                                ? formattable.ToString(null, formatProvider)
+                                : value?.ToString();
                         }
                         finally
                         {
                             _standaloneToStringLimit = previousLimit;
                         }
                         if (!Append(formatted)) return false;
-                    }
-                    else
-                    {
-                        if (!Append(value?.ToString())) return false;
                     }
                     isFirst = false;
                 }

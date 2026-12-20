@@ -62,6 +62,10 @@ context.PushCulture(CultureInfo.CurrentCulture);
 context.PopCulture();
 ```
 
+Culture names passed to `math.format`, `object.format`, and the date builtins must be installed
+cultures or supported aliases (such as `zh-CN` for `zh-Hans-CN`). An empty name selects the
+invariant culture. This restriction does not apply to a culture the host pushes on the context.
+
 > [!NOTE]
 > The parsing of numbers in the language is not culture dependent but is baked into the language specs instead.
 
@@ -151,7 +155,11 @@ lengths, including captured groups. Each match and each additional group slot co
 length includes the ellipsis when truncated, or the original whitespace when returned unchanged.
 
 Object and array formatting share the remaining conversion budget with their nested values
-and stop reading members once that budget is exhausted. JSON serialization checks the encoded
+and stop reading members once that budget is exhausted. Without a `TemplateContext`,
+`ScriptObject.ToString()` truncates at the default conversion limit and appends `...`.
+Diagnostic messages use a separate 256-character preview for template values.
+
+JSON serialization checks the encoded
 output incrementally and throws rather than returning truncated, invalid JSON. JSON escape
 sequences count toward `LimitToString`, while UTF-8 encoding bytes are not counted as extra
 UTF-16 characters.

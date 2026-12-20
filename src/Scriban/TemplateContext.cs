@@ -1031,9 +1031,8 @@ namespace Scriban
             }
             catch (Exception ex) when (!(ex is ScriptRuntimeException))
             {
-                var isLimit = ScriptRuntimeException.IsLimitOrAbortException(ex);
-                var toThrow = new ScriptRuntimeException(scriptNode.Span, ex.Message, ex) { IsLimitException = isLimit };
-                if (RenderRuntimeException is not null && !isLimit)
+                var toThrow = new ScriptRuntimeException(scriptNode.Span, ex.Message, ex);
+                if (RenderRuntimeException is not null && !toThrow.ShouldBypassRenderRuntimeException)
                 {
                     return RenderRuntimeException(toThrow);
                 }

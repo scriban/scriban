@@ -160,7 +160,7 @@ namespace Scriban
                 _scriptObjectFormat = default;
                 return ObjectToStringCore(value, nested: false) ?? string.Empty;
             }
-            catch (Exception ex) when (ex is not ScriptAbortException)
+            catch (Exception ex) when (ex is not ScriptAbortException && ex is not OperationCanceledException)
             {
                 return $"<{GetTypeName(value)}>";
             }
