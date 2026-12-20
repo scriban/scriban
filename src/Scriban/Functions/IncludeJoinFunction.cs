@@ -105,11 +105,8 @@ namespace Scriban.Functions
 
         private static void Append(TemplateContext context, StringBuilder builder, string text)
         {
-            // Repeated encoded separators can grow the join before it is ever written to Output.
-            if (context.ValueEncoder is not null)
-            {
-                StringFunctions.VerifyResultStringLength(context, (long)builder.Length + text.Length);
-            }
+            // Repeated components or separators can grow the join before it is ever written to Output.
+            StringFunctions.VerifyResultStringLength(context, (long)builder.Length + text.Length);
             builder.Append(text);
         }
 

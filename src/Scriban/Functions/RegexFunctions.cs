@@ -140,22 +140,37 @@ namespace Scriban.Functions
         /// </remarks>
         public static ScriptArray Matches(TemplateContext context, string text, string pattern, string? options = null)
         {
-            var matches = Regex.Matches(text, pattern, GetOptions(options), context.RegexTimeOut);
+            if (context is null) throw new ArgumentNullException(nameof(context));
+
+            var regex = new Regex(pattern, GetOptions(options), context.RegexTimeOut);
+            var match = regex.Match(text);
             var allMatches = new ScriptArray();
 
-            foreach (Match match in matches)
+            using var loopScope = context.EnterLoopScope();
+            var span = context.CurrentSpan;
+            long totalLength = 0;
+
+            while (match.Success)
             {
-                if (match.Success)
+                context.StepLoop(span);
+
+                var groupCount = match.Groups.Count;
+                var matchObject = new ScriptArray(groupCount);
+                for (var i = 0; i < groupCount; i++)
                 {
-                    var matchObject = new ScriptArray();
-                    for (var i = 0; i < match.Groups.Count; i++)
+                    if (i > 0)
                     {
-                        Group @group = match.Groups[i];
-                        matchObject.Add(@group.Value);
+                        context.StepLoop(span);
                     }
 
-                    allMatches.Add(matchObject);
+                    var group = match.Groups[i];
+                    totalLength += group.Length;
+                    StringFunctions.VerifyResultStringLength(context, totalLength);
+                    matchObject.Add(group.Value);
                 }
+
+                allMatches.Add(matchObject);
+                match = match.NextMatch();
             }
 
             // otherwise return an empty array
@@ -187,25 +202,241 @@ namespace Scriban.Functions
         /// </remarks>
         public static string Replace(TemplateContext context, string text, string pattern, string replace, string? options = null)
         {
+            if (context is null) throw new ArgumentNullException(nameof(context));
+            if (text is null) throw new ArgumentNullException(nameof(text));
+            if (pattern is null) throw new ArgumentNullException(nameof(pattern));
+            if (replace is null) throw new ArgumentNullException(nameof(replace));
+
+            var regexOptions = GetOptions(options);
             if (context.LimitToString <= 0)
             {
-                return Regex.Replace(text, pattern, replace, GetOptions(options), context.RegexTimeOut);
+                return Regex.Replace(text, pattern, replace, regexOptions, context.RegexTimeOut);
             }
 
+            var regex = new Regex(pattern, regexOptions, context.RegexTimeOut);
+            var groupNumbers = regex.GetGroupNumbers();
+            var hasContiguousGroups = groupNumbers.Length > 0 && groupNumbers[groupNumbers.Length - 1] == groupNumbers.Length - 1;
+            var lastGroupNumber = 0;
+            for (var i = 0; i < groupNumbers.Length; i++)
+            {
+                if (groupNumbers[i] > lastGroupNumber)
+                {
+                    lastGroupNumber = groupNumbers[i];
+                }
+            }
+            var hasSubstitutions = replace.IndexOf('$') >= 0;
+
             // Track the length of the output produced so far (including substitutions like `$0`)
-            // to verify LimitToString before the result is built.
+            // and verify LimitToString before match.Result(replace) allocates the replacement string.
             long inputConsumed = 0;
             long outputLength = 0;
-            var result = Regex.Replace(text, pattern, match =>
+            var result = regex.Replace(text, match =>
             {
-                var replacement = match.Result(replace);
-                outputLength += match.Index - inputConsumed + replacement.Length;
-                inputConsumed = match.Index + match.Length;
+                context.CheckAbort();
+                outputLength += match.Index - inputConsumed;
                 StringFunctions.VerifyResultStringLength(context, outputLength);
-                return replacement;
-            }, GetOptions(options), context.RegexTimeOut);
+
+                if (hasSubstitutions)
+                {
+                    outputLength = VerifyExpandedReplacementLength(context, regex, groupNumbers, hasContiguousGroups, lastGroupNumber, text, match, replace, outputLength);
+                }
+                else
+                {
+                    outputLength += replace.Length;
+                    StringFunctions.VerifyResultStringLength(context, outputLength);
+                }
+
+                inputConsumed = match.Index + match.Length;
+                return hasSubstitutions ? match.Result(replace) : replace;
+            });
+
+            outputLength += text.Length - inputConsumed;
+            StringFunctions.VerifyResultStringLength(context, outputLength);
             StringFunctions.VerifyResultStringLength(context, result.Length);
             return result;
+        }
+
+        private static long VerifyExpandedReplacementLength(
+            TemplateContext context,
+            Regex regex,
+            int[] groupNumbers,
+            bool hasContiguousGroups,
+            int lastGroupNumber,
+            string text,
+            Match match,
+            string replace,
+            long currentLength)
+        {
+            var i = 0;
+            var length = replace.Length;
+            while (i < length)
+            {
+                var dollarIndex = replace.IndexOf('$', i);
+                if (dollarIndex < 0)
+                {
+                    currentLength += length - i;
+                    StringFunctions.VerifyResultStringLength(context, currentLength);
+                    break;
+                }
+
+                if (dollarIndex > i)
+                {
+                    currentLength += dollarIndex - i;
+                    StringFunctions.VerifyResultStringLength(context, currentLength);
+                }
+
+                i = dollarIndex;
+                if (i + 1 >= length)
+                {
+                    currentLength += 1;
+                    StringFunctions.VerifyResultStringLength(context, currentLength);
+                    break;
+                }
+
+                var next = replace[i + 1];
+                switch (next)
+                {
+                    case '$':
+                        currentLength += 1;
+                        i += 2;
+                        break;
+                    case '&':
+                        currentLength += match.Length;
+                        i += 2;
+                        break;
+                    case '`':
+                        currentLength += match.Index;
+                        i += 2;
+                        break;
+                    case '\'':
+                        currentLength += text.Length - (match.Index + match.Length);
+                        i += 2;
+                        break;
+                    case '+':
+                        currentLength += match.Groups[lastGroupNumber].Length;
+                        i += 2;
+                        break;
+                    case '_':
+                        currentLength += text.Length;
+                        i += 2;
+                        break;
+                    case '{':
+                    {
+                        var closeIndex = -1;
+                        var allAsciiDigits = true;
+                        for (var j = i + 2; j < length; j++)
+                        {
+                            var ch = replace[j];
+                            if (ch == '}')
+                            {
+                                closeIndex = j;
+                                break;
+                            }
+                            if (ch == '$')
+                            {
+                                break;
+                            }
+                            if (ch < '0' || ch > '9')
+                            {
+                                allAsciiDigits = false;
+                            }
+                        }
+
+                        if (closeIndex > i + 2)
+                        {
+                            if (allAsciiDigits)
+                            {
+                                if (TryParseNonNegativeInt(replace, i + 2, closeIndex, out var groupNum) &&
+                                    HasGroupNumber(groupNumbers, hasContiguousGroups, groupNum))
+                                {
+                                    currentLength += match.Groups[groupNum].Length;
+                                }
+                                else
+                                {
+                                    currentLength += closeIndex + 1 - i;
+                                }
+                            }
+                            else
+                            {
+                                var name = replace.Substring(i + 2, closeIndex - (i + 2));
+                                var groupNum = regex.GroupNumberFromName(name);
+                                if (groupNum >= 0)
+                                {
+                                    currentLength += match.Groups[groupNum].Length;
+                                }
+                                else
+                                {
+                                    currentLength += closeIndex + 1 - i;
+                                }
+                            }
+
+                            i = closeIndex + 1;
+                        }
+                        else
+                        {
+                            currentLength += 1;
+                            i += 1;
+                        }
+                        break;
+                    }
+                    default:
+                        if (next >= '0' && next <= '9')
+                        {
+                            var end = i + 2;
+                            while (end < length && replace[end] >= '0' && replace[end] <= '9')
+                            {
+                                end++;
+                            }
+
+                            if (TryParseNonNegativeInt(replace, i + 1, end, out var groupNum) &&
+                                HasGroupNumber(groupNumbers, hasContiguousGroups, groupNum))
+                            {
+                                currentLength += match.Groups[groupNum].Length;
+                            }
+                            else
+                            {
+                                currentLength += end - i;
+                            }
+
+                            i = end;
+                        }
+                        else
+                        {
+                            currentLength += 1;
+                            i += 1;
+                        }
+                        break;
+                }
+
+                StringFunctions.VerifyResultStringLength(context, currentLength);
+            }
+
+            return currentLength;
+        }
+
+        private static bool TryParseNonNegativeInt(string text, int start, int end, out int value)
+        {
+            value = 0;
+            for (var i = start; i < end; i++)
+            {
+                var digit = text[i] - '0';
+                if (value > (int.MaxValue - digit) / 10)
+                {
+                    value = 0;
+                    return false;
+                }
+                value = value * 10 + digit;
+            }
+            return true;
+        }
+
+        private static bool HasGroupNumber(int[] groupNumbers, bool hasContiguousGroups, int groupNum)
+        {
+            if (hasContiguousGroups)
+            {
+                return groupNum >= 0 && groupNum < groupNumbers.Length;
+            }
+            return Array.IndexOf(groupNumbers, groupNum) >= 0;
         }
 
         /// <summary>
@@ -231,7 +462,72 @@ namespace Scriban.Functions
         /// </remarks>
         public static ScriptArray Split(TemplateContext context, string text, string pattern, string? options = null)
         {
-            return new ScriptArray(Regex.Split(text, pattern, GetOptions(options), context.RegexTimeOut));
+            if (context is null) throw new ArgumentNullException(nameof(context));
+            if (text is null) throw new ArgumentNullException(nameof(text));
+            if (pattern is null) throw new ArgumentNullException(nameof(pattern));
+
+            var regex = new Regex(pattern, GetOptions(options), context.RegexTimeOut);
+            var match = regex.Match(text);
+            var result = new ScriptArray();
+
+            using var loopScope = context.EnterLoopScope();
+            var span = context.CurrentSpan;
+
+            if (!match.Success)
+            {
+                context.CheckAbort();
+                StringFunctions.VerifyResultStringLength(context, text.Length);
+                result.Add(text);
+                return result;
+            }
+
+            var groupNumbers = regex.GetGroupNumbers();
+            var prevAt = 0;
+            long totalLength = 0;
+
+            while (match.Success)
+            {
+                context.StepLoop(span);
+
+                var segmentLength = match.Index - prevAt;
+                totalLength += segmentLength;
+                StringFunctions.VerifyResultStringLength(context, totalLength);
+                result.Add(text.Substring(prevAt, segmentLength));
+
+                var groupCount = match.Groups.Count;
+                for (var i = 1; i < groupCount; i++)
+                {
+                    context.StepLoop(span);
+                    var groupNumber = groupNumbers[i];
+                    if (groupNumber == i)
+                    {
+                        var group = match.Groups[i];
+                        if (group.Success)
+                        {
+                            totalLength += group.Length;
+                            StringFunctions.VerifyResultStringLength(context, totalLength);
+                            result.Add(group.Value);
+                        }
+                    }
+                    else if (match.Groups[groupNumber].Success)
+                    {
+                        var group = match.Groups[i];
+                        totalLength += group.Length;
+                        StringFunctions.VerifyResultStringLength(context, totalLength);
+                        result.Add(group.Value);
+                    }
+                }
+
+                prevAt = match.Index + match.Length;
+                match = match.NextMatch();
+            }
+
+            var trailingLength = text.Length - prevAt;
+            totalLength += trailingLength;
+            StringFunctions.VerifyResultStringLength(context, totalLength);
+            result.Add(text.Substring(prevAt, trailingLength));
+
+            return result;
         }
 
         /// <summary>

@@ -1114,7 +1114,7 @@ string.truncatewords <text> <count> <ellipsis>?
 
 #### Description
 
-Truncates a string down to the number of words passed as the first parameter.
+Truncates a string down to the number of words passed as the first parameter, enforcing the context's string allocation limit.
 An ellipsis (...) is appended to the truncated string. A string with no more words than `count` is returned unchanged.
 
 #### Arguments
@@ -1126,6 +1126,11 @@ An ellipsis (...) is appended to the truncated string. A string with no more wor
 #### Returns
 
 The truncated input string
+
+#### Exceptions
+
+- `System.ArgumentNullException`: The template context is null.
+- `System.InvalidOperationException`: The resulting string exceeds LimitToString.
 
 #### Examples
 

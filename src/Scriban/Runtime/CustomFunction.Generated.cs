@@ -1,5 +1,5 @@
 // ----------------------------------------------------------------------------------
-// This file was automatically generated - 12/20/2026 04:58:30 by Scriban.DelegateCodeGen
+// This file was automatically generated - 12/20/2026 08:47:12 by Scriban.DelegateCodeGen
 // DOT NOT EDIT THIS FILE MANUALLY
 // ----------------------------------------------------------------------------------
 
@@ -157,6 +157,7 @@ namespace Scriban.Runtime
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.StringFunctions).GetMethod(nameof(Scriban.Functions.StringFunctions.Base64Encode), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(string) }, null), method => new Functionstring_TemplateContext_string(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.StringFunctions).GetMethod(nameof(Scriban.Functions.StringFunctions.PadLeft), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(string), typeof(int) }, null), method => new Functionstring_TemplateContext_string_int(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.StringFunctions).GetMethod(nameof(Scriban.Functions.StringFunctions.PadRight), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(string), typeof(int) }, null), method => new Functionstring_TemplateContext_string_int(method));
+            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.StringFunctions).GetMethod(nameof(Scriban.Functions.StringFunctions.Truncatewords), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(string), typeof(int), typeof(string) }, null), method => new Functionstring_TemplateContext_string_int_string___Opt(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.StringFunctions).GetMethod(nameof(Scriban.Functions.StringFunctions.Append), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(string), typeof(string) }, null), method => new Functionstring_TemplateContext_string_string(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.StringFunctions).GetMethod(nameof(Scriban.Functions.StringFunctions.Prepend), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(string), typeof(string) }, null), method => new Functionstring_TemplateContext_string_string(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.DateTimeFunctions).GetMethod(nameof(Scriban.Functions.DateTimeFunctions.ParseToString), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(string), typeof(string), typeof(string), typeof(string), typeof(string) }, null), method => new Functionstring_TemplateContext_string_string___Opt_string___Opt_string___Opt_string___Opt(method));
@@ -1551,6 +1552,31 @@ namespace Scriban.Runtime
                 var arg1 = ConvertStructArgument<int>(context, callerSpan, arguments[1], 1);
 
                 return _delegate(context, arg0, arg1);
+            }
+        }
+
+        /// <summary>
+        /// Optimized custom function for: string (TemplateContext, string, int, string = ...)
+        /// </summary>
+        private partial class Functionstring_TemplateContext_string_int_string___Opt : DynamicCustomFunction
+        {
+            private delegate string InternalDelegate(TemplateContext arg0, string? arg1, int arg2, string? arg3);
+
+            private readonly InternalDelegate _delegate;
+
+            public Functionstring_TemplateContext_string_int_string___Opt(MethodInfo method) : base(method)
+            {
+                _delegate = (InternalDelegate)method.CreateDelegate(typeof(InternalDelegate));
+            }
+
+            public override object? Invoke(TemplateContext context, ScriptNode? callerContext, ScriptArray arguments, ScriptBlockStatement? blockStatement)
+            {
+                var callerSpan = callerContext?.Span ?? context.CurrentSpan;
+                var arg0 = ConvertNullableReferenceArgument<string>(context, callerSpan, arguments[0], 0);
+                var arg1 = ConvertStructArgument<int>(context, callerSpan, arguments[1], 1);
+                var arg2 = ConvertNullableReferenceArgument<string>(context, callerSpan, arguments[2], 2);
+
+                return _delegate(context, arg0, arg1, arg2);
             }
         }
 

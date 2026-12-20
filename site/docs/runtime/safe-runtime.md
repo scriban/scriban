@@ -74,10 +74,10 @@ The following table lists the main `TemplateContext` properties that influence r
 | Property | Default | Used for |
 |----------|---------|----------|
 | `StrictVariables` | `false` | Throws a `ScriptRuntimeException` when a variable lookup fails instead of returning `null`. This only affects unresolved variables; relaxed member/indexer settings still control member access behavior on resolved objects. |
-| `LoopLimit` | `1000` | Caps cumulative iterations across each dynamically nested iteration tree, including language loops, internal array/range work, and JSON serialization/deserialization. Nested operations share one budget; a separate top-level operation starts a new budget. Object/array string formatting uses its string budget and cancellation checks without consuming the enclosing loop's budget. Set to `0` to disable this limit. |
+| `LoopLimit` | `1000` | Caps cumulative iterations across each dynamically nested iteration tree, including language loops, internal array/range work, `regex.matches`/`split`, and JSON serialization/deserialization. Nested operations share one budget; a separate top-level operation starts a new budget. Object/array string formatting uses its string budget and cancellation checks without consuming the enclosing loop's budget. Set to `0` to disable this limit. |
 | `LoopLimitQueryable` | `null` | Optional separate loop limit for `IQueryable` enumerations. When `null`, Scriban uses `LoopLimit`. Set to `0` to disable the `IQueryable`-specific limit. |
-| `RecursiveLimit` | `100` | Caps the depth of recursive function calls, `include`, `object.eval` and `object.eval_template`. It limits depth, not the total number of calls. Set to `0` to disable recursion-depth checks. |
-| `LimitToString` | `1048576` | String conversion buffer limit in UTF-16 characters, also used by allocation guards in string-producing operations: string interpolation, string concatenation (`+`, `+=`), string multiplication, `array.join`, `string.append`/`prepend`/`replace`/`replace_first`/`pad_left`/`pad_right`/`escape`/`literal`/`base64_encode`, `html.escape`/`newline_to_br`/`url_encode`/`url_escape`, `object.to_json`, `regex.replace`/`escape`, the precision specifier of standard formats in `math.format`/`object.format` (e.g. `F2`), and `date.to_string`/`parse_to_string`. These guards throw a `ScriptRuntimeException` before returning a longer string. Internal encoding buffers can be a constant multiple of the limit, not an exact allocation ceiling. By default this also caps cumulative rendered output, including the final output. Set to `0` to disable this limit. |
+| `RecursiveLimit` | `100` | Caps the depth of recursive function calls, `include`, `object.eval`, `object.eval_template`, and nested lazy `ScriptRange` chains. It limits depth, not the total number of calls. Set to `0` to disable recursion-depth checks (stack exhaustion protection still applies). |
+| `LimitToString` | `1048576` | String conversion buffer limit in UTF-16 characters, also used by allocation guards in string-producing operations: string interpolation, string concatenation (`+`, `+=`), string multiplication, `array.join`, `include_join`, `string.append`/`prepend`/`replace`/`replace_first`/`pad_left`/`pad_right`/`truncatewords`/`escape`/`literal`/`base64_encode`, `html.escape`/`newline_to_br`/`url_encode`/`url_escape`, `object.to_json`, `regex.replace`/`matches`/`split`/`escape`, the precision specifier of standard formats in `math.format`/`object.format` (e.g. `F2`), and `date.to_string`/`parse_to_string`. These guards throw a `ScriptRuntimeException` before returning a longer string. Internal encoding buffers can be a constant multiple of the limit, not an exact allocation ceiling. By default this also caps cumulative rendered output, including the final output. Set to `0` to disable this limit. |
 | `OutputLimit` | `null` | Cumulative rendered output limit in UTF-16 characters. `null` follows `LimitToString` for backward compatibility. Set a positive value to decouple it from `LimitToString`, or `0` to disable only the output limit. |
 | `OnStringLimit` | `ScriptLimitBehavior.Truncate` | Controls `ObjectToString` conversions that reach `LimitToString`: append `...`, or throw `ScriptRuntimeException` with `ScriptLimitBehavior.Throw`. Allocation guards in builtins, string interpolation, string concatenation, and string multiplication still throw regardless of this setting. |
 | `OnOutputLimit` | `ScriptLimitBehavior.Truncate` | Controls writes that would exceed the effective `OutputLimit`: truncate and append `...` once, or throw `ScriptRuntimeException` with `ScriptLimitBehavior.Throw`. |
@@ -203,8 +203,8 @@ A few rules follow from this distinction:
   `{{ "{{" }} name | html.escape {{ "}}" }}` is encoded twice, and so is `escape` in a Liquid template. Remove the
   explicit call, or append `| string.raw`.
 - `include_join` encodes nonempty plain separators and delimiters, even those marked with `string.raw`.
-  The `tpl:` prefix selects a template instead, so only allow trusted template names. With an encoder
-  set, the join throws if the combined text exceeds a positive `LimitToString`, even before it is written.
+  The `tpl:` prefix selects a template instead, so only allow trusted template names. The join throws if
+  the combined text exceeds a positive `LimitToString`, even before it is written.
 - The argument of `object.eval_template` is the text of a template, not a value: it is not encoded. Both
   `object.eval` and `object.eval_template` unwrap a `ScriptRawString`, so `include`, `capture` and
   `string.raw` results can be evaluated directly. Only evaluate trusted code: encoding values does not
@@ -241,7 +241,7 @@ It clears builtin-owned render state, including `array.cycle` group positions an
 retained across resets. The public `Tags` dictionary is host-owned and remains unchanged;
 clear any per-request host entries yourself.
 
-The context-aware C# overloads of `StringFunctions.Literal` / `Base64Encode` and
+The context-aware C# overloads of `StringFunctions.Literal` / `Base64Encode` / `Truncatewords` and
 `HtmlFunctions.Escape` / `NewlineToBr` / `UrlEncode` / `UrlEscape` apply `LimitToString`.
 Templates automatically use these guarded overloads. The original contextless C# overloads
 remain available for binary compatibility and do not apply a context's resource limits.

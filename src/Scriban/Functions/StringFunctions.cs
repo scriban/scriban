@@ -202,14 +202,19 @@ namespace Scriban.Functions
             }
 
             var builder = GetTempStringBuilder();
-            builder.Append(ToUpperCultureIndependent(text[0]));
-            if (text.Length > 1)
+            try
             {
-                builder.Append(text, 1, text.Length - 1);
+                builder.Append(ToUpperCultureIndependent(text[0]));
+                if (text.Length > 1)
+                {
+                    builder.Append(text, 1, text.Length - 1);
+                }
+                return builder.ToString();
             }
-            var result = builder.ToString();
-            ReleaseBuilder(builder);
-            return result;
+            finally
+            {
+                ReleaseBuilder(builder);
+            }
         }
 
         /// <summary>
@@ -234,24 +239,29 @@ namespace Scriban.Functions
             }
 
             var builder = GetTempStringBuilder();
-            var previousSpace = true;
-            for (int i = 0; i < text.Length; i++)
+            try
             {
-                var c = text[i];
-                if (char.IsWhiteSpace(c))
+                var previousSpace = true;
+                for (int i = 0; i < text.Length; i++)
                 {
-                    previousSpace = true;
+                    var c = text[i];
+                    if (char.IsWhiteSpace(c))
+                    {
+                        previousSpace = true;
+                    }
+                    else if (previousSpace && char.IsLetter(c))
+                    {
+                        c = ToUpperCultureIndependent(c);
+                        previousSpace = false;
+                    }
+                    builder.Append(c);
                 }
-                else if (previousSpace && char.IsLetter(c))
-                {
-                    c = ToUpperCultureIndependent(c);
-                    previousSpace = false;
-                }
-                builder.Append(c);
+                return builder.ToString();
             }
-            var result = builder.ToString();
-            ReleaseBuilder(builder);
-            return result;
+            finally
+            {
+                ReleaseBuilder(builder);
+            }
         }
 
         /// <summary>
@@ -417,28 +427,33 @@ namespace Scriban.Functions
         public static string Handleize(string text)
         {
             var builder = GetTempStringBuilder();
-            char lastChar = (char) 0;
-            for (int i = 0; i < text.Length; i++)
+            try
             {
-                var c = text[i];
-                if (char.IsLetterOrDigit(c))
+                char lastChar = (char) 0;
+                for (int i = 0; i < text.Length; i++)
                 {
-                    lastChar = c;
-                    builder.Append(char.ToLowerInvariant(c));
+                    var c = text[i];
+                    if (char.IsLetterOrDigit(c))
+                    {
+                        lastChar = c;
+                        builder.Append(char.ToLowerInvariant(c));
+                    }
+                    else if (lastChar != '-')
+                    {
+                        builder.Append('-');
+                        lastChar = '-';
+                    }
                 }
-                else if (lastChar != '-')
+                if (builder.Length > 0 && builder[builder.Length - 1] == '-')
                 {
-                    builder.Append('-');
-                    lastChar = '-';
+                    builder.Length--;
                 }
+                return builder.ToString();
             }
-            if (builder.Length > 0 && builder[builder.Length - 1] == '-')
+            finally
             {
-                builder.Length--;
+                ReleaseBuilder(builder);
             }
-            var result = builder.ToString();
-            ReleaseBuilder(builder);
-            return result;
         }
 
         /// <summary>
@@ -724,13 +739,18 @@ namespace Scriban.Functions
             }
 
             var builder = GetTempStringBuilder();
-            builder.Append(text.Substring(0, indexOfMatch));
-            builder.Append(replaceValue);
-            builder.Append(text.Substring(indexOfMatch + match.Length));
+            try
+            {
+                builder.Append(text.Substring(0, indexOfMatch));
+                builder.Append(replaceValue);
+                builder.Append(text.Substring(indexOfMatch + match.Length));
 
-            var result = builder.ToString();
-            ReleaseBuilder(builder);
-            return result;
+                return builder.ToString();
+            }
+            finally
+            {
+                ReleaseBuilder(builder);
+            }
         }
 
         /// <summary>
@@ -1096,14 +1116,23 @@ namespace Scriban.Functions
             {
                 return string.Empty;
             }
-            int lMinusTruncate = length - ellipsis.Length;
+            long lMinusTruncate = (long)length - ellipsis.Length;
             if (text.Length > length)
             {
                 var builder = GetTempStringBuilder();
-                builder.Append(text, 0, lMinusTruncate < 0 ? 0 : lMinusTruncate);
-                builder.Append(ellipsis);
-                text = builder.ToString();
-                ReleaseBuilder(builder);
+                try
+                {
+                    if (lMinusTruncate > 0)
+                    {
+                        builder.Append(text, 0, (int)lMinusTruncate);
+                    }
+                    builder.Append(ellipsis);
+                    return builder.ToString();
+                }
+                finally
+                {
+                    ReleaseBuilder(builder);
+                }
             }
             return text;
         }
@@ -1124,7 +1153,38 @@ namespace Scriban.Functions
         /// The cat came back...
         /// ```
         /// </remarks>
+        [ScriptMemberIgnore]
         public static string Truncatewords(string? text, int count, string? ellipsis = null)
+        {
+            return TruncatewordsInternal(null, text, count, ellipsis);
+        }
+
+        /// <summary>
+        /// Truncates a string down to the number of words passed as the first parameter, enforcing the context's string allocation limit.
+        /// An ellipsis (...) is appended to the truncated string. A string with no more words than `count` is returned unchanged.
+        /// </summary>
+        /// <param name="context">The template context</param>
+        /// <param name="text">The input string</param>
+        /// <param name="count">The number of words to keep from the input `text` string before appending the `ellipsis`</param>
+        /// <param name="ellipsis">The ellipsis to append to the end of the truncated string</param>
+        /// <returns>The truncated input string</returns>
+        /// <exception cref="ArgumentNullException">The template context is null.</exception>
+        /// <exception cref="InvalidOperationException">The resulting string exceeds LimitToString.</exception>
+        /// <remarks>
+        /// ```scriban-html
+        /// {{ "The cat came back the very next day" | string.truncatewords 4 }}
+        /// ```
+        /// ```html
+        /// The cat came back...
+        /// ```
+        /// </remarks>
+        public static string Truncatewords(TemplateContext context, string? text, int count, string? ellipsis = null)
+        {
+            if (context is null) throw new ArgumentNullException(nameof(context));
+            return TruncatewordsInternal(context, text, count, ellipsis);
+        }
+
+        private static string TruncatewordsInternal(TemplateContext? context, string? text, int count, string? ellipsis)
         {
             ellipsis = ellipsis ?? "...";
             if (text is null || text.Length == 0)
@@ -1134,44 +1194,61 @@ namespace Scriban.Functions
 
             // Scan the words up to the first one past `count`: the text is returned unchanged when there is none
             var builder = GetTempStringBuilder();
-            int index = 0;
-            int wordCount = 0;
-            while (true)
+            try
             {
-                while (index < text.Length && char.IsWhiteSpace(text[index]))
+                int index = 0;
+                int wordCount = 0;
+                while (true)
                 {
-                    index++;
+                    while (index < text.Length && char.IsWhiteSpace(text[index]))
+                    {
+                        index++;
+                    }
+
+                    if (index == text.Length)
+                    {
+                        return text;
+                    }
+
+                    if (wordCount >= count)
+                    {
+                        break;
+                    }
+
+                    int start = index;
+                    while (index < text.Length && !char.IsWhiteSpace(text[index]))
+                    {
+                        index++;
+                    }
+
+                    var wordLength = index - start;
+                    var additionalLength = wordCount > 0 ? wordLength + 1 : wordLength;
+                    if (context is not null)
+                    {
+                        VerifyResultStringLength(context, (long)builder.Length + additionalLength);
+                    }
+
+                    if (wordCount > 0)
+                    {
+                        builder.Append(' ');
+                    }
+
+                    builder.Append(text, start, wordLength);
+                    wordCount++;
                 }
 
-                if (index == text.Length)
+                if (context is not null)
                 {
-                    ReleaseBuilder(builder);
-                    return text;
+                    VerifyResultStringLength(context, (long)builder.Length + ellipsis.Length);
                 }
 
-                if (wordCount >= count)
-                {
-                    break;
-                }
-
-                int start = index;
-                while (index < text.Length && !char.IsWhiteSpace(text[index]))
-                {
-                    index++;
-                }
-
-                if (wordCount > 0)
-                {
-                    builder.Append(' ');
-                }
-
-                builder.Append(text, start, index - start);
-                wordCount++;
+                builder.Append(ellipsis);
+                return builder.ToString();
             }
-            builder.Append(ellipsis);
-            var result = builder.ToString();
-            ReleaseBuilder(builder);
-            return result;
+            finally
+            {
+                ReleaseBuilder(builder);
+            }
         }
 
         /// <summary>
@@ -1349,14 +1426,19 @@ namespace Scriban.Functions
             var bytes = Encoding.UTF8.GetBytes(text);
             var hash = algo.ComputeHash(bytes);
             var sb = GetTempStringBuilder();
-            for (var i = 0; i < hash.Length; i++)
+            try
             {
-                var b = hash[i];
-                sb.Append(b.ToString("x2"));
+                for (var i = 0; i < hash.Length; i++)
+                {
+                    var b = hash[i];
+                    sb.Append(b.ToString("x2"));
+                }
+                return sb.ToString();
             }
-            var result = sb.ToString();
-            ReleaseBuilder(sb);
-            return result;
+            finally
+            {
+                ReleaseBuilder(sb);
+            }
         }
 
         [ScriptMemberIgnore]

@@ -616,7 +616,7 @@ namespace Scriban.Functions
         /// </remarks>
         public static IEnumerable Map(TemplateContext context, SourceSpan span, object? list, string? member)
         {
-            return new ScriptRange(MapImpl(context, span, list, member));
+            return new ScriptRange(MapImpl(context, span, list, member), context, span, ScriptRange.GetComposedDepth(list as IEnumerable));
         }
 
         private static IEnumerable MapImpl(TemplateContext context, SourceSpan span, object? list, string? member)
@@ -1195,7 +1195,7 @@ namespace Scriban.Functions
             ListProcessor impl)
         {
             if (list is null) return null;
-            if (function is null) return new ScriptRange(list);
+            if (function is null) return new ScriptRange(list, context, span, ScriptRange.GetComposedDepth(list));
 
             var scriptingFunction = function as IScriptCustomFunction;
             if (scriptingFunction is null)
@@ -1205,7 +1205,7 @@ namespace Scriban.Functions
 
             var callerContext = context.CurrentNode;
 
-            return new ScriptRange(impl(context, callerContext, span, list, scriptingFunction, scriptingFunction.GetParameterInfo(0).ParameterType));
+            return new ScriptRange(impl(context, callerContext, span, list, scriptingFunction, scriptingFunction.GetParameterInfo(0).ParameterType), context, span, ScriptRange.GetComposedDepth(list));
         }
         
         private class CycleKey : IEquatable<CycleKey>

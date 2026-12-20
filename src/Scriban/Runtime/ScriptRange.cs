@@ -8,6 +8,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Scriban.Helpers;
 using Scriban.Parsing;
 using Scriban.Syntax;
@@ -24,31 +25,175 @@ namespace Scriban.Runtime
 #endif
     class ScriptRange : IList<object?>, IList, IEnumerable<object?>, IScriptTransformable, IScriptCustomBinaryOperation
     {
+        internal const int DefaultMaxDepth = 100;
+
+        [ThreadStatic]
+        private static int _activeEnumerationDepth;
+
         private IEnumerable _values;
+        private readonly TemplateContext? _context;
+        private readonly SourceSpan _span;
+        private int _depth;
 
         public ScriptRange()
         {
             _values = Enumerable.Empty<object?>();
+            _depth = 1;
         }
 
         public ScriptRange(IEnumerable values)
         {
             _values = values ?? throw new ArgumentNullException(nameof(values));
+            if (values is ScriptRange range)
+            {
+                _context = range._context;
+                _span = range._span;
+                _depth = range._depth + 1;
+                ValidateDepth(_context, _span, _depth);
+            }
+            else
+            {
+                _depth = 1;
+            }
+        }
+
+        internal ScriptRange(IEnumerable values, TemplateContext? context, SourceSpan span, int depth)
+        {
+            _values = values ?? throw new ArgumentNullException(nameof(values));
+            _context = context;
+            _span = span;
+            _depth = depth;
+            ValidateDepth(context, span, depth);
+        }
+
+        internal static int GetComposedDepth(IEnumerable? source)
+        {
+            return source is ScriptRange range ? range._depth + 1 : 1;
+        }
+
+        internal static int GetComposedDepth(IEnumerable? left, IEnumerable? right)
+        {
+            var leftDepth = left is ScriptRange leftRange ? leftRange._depth : 0;
+            var rightDepth = right is ScriptRange rightRange ? rightRange._depth : 0;
+            return Math.Max(leftDepth, rightDepth) + 1;
+        }
+
+        private static TemplateContext? GetContext(IEnumerable? source)
+        {
+            return (source as ScriptRange)?._context;
+        }
+
+        private static TemplateContext? GetContext(IEnumerable? left, IEnumerable? right)
+        {
+            return (left as ScriptRange)?._context ?? (right as ScriptRange)?._context;
+        }
+
+        private static int GetMaxDepth(TemplateContext? context)
+        {
+            return context is null ? DefaultMaxDepth : context.RecursiveLimit;
+        }
+
+        private static void ValidateDepth(TemplateContext? context, SourceSpan span, int depth)
+        {
+            var maxDepth = GetMaxDepth(context);
+            if (maxDepth > 0 && depth > maxDepth)
+            {
+                throw new ScriptRuntimeException(span, $"Exceeding maximum range depth limit `{maxDepth}`.");
+            }
+        }
+
+        private static void EnterEnumeration(TemplateContext? context, SourceSpan span)
+        {
+            try
+            {
+                RuntimeHelpers.EnsureSufficientExecutionStack();
+            }
+            catch (InsufficientExecutionStackException)
+            {
+                throw new ScriptRuntimeException(span, "Exceeding range enumeration depth limit, near to stack overflow.");
+            }
+
+            _activeEnumerationDepth++;
+            var maxDepth = GetMaxDepth(context);
+            if (maxDepth > 0 && _activeEnumerationDepth > maxDepth)
+            {
+                _activeEnumerationDepth--;
+                throw new ScriptRuntimeException(span, $"Exceeding maximum range depth limit `{maxDepth}`.");
+            }
+        }
+
+        private static void ExitEnumeration()
+        {
+            _activeEnumerationDepth--;
         }
 
         public IEnumerable Values => _values;
 
         public IEnumerator<object?> GetEnumerator()
         {
-            var enumerator = _values.GetEnumerator();
-            while (enumerator.MoveNext()) {
-                yield return enumerator.Current;
-            }
+            return CreateGuardedEnumerator();
         }
 
         IEnumerator IEnumerable.GetEnumerator()
         {
-            return ((IEnumerable) _values).GetEnumerator();
+            return CreateGuardedEnumerator();
+        }
+
+        private GuardedEnumerator CreateGuardedEnumerator()
+        {
+            EnterEnumeration(_context, _span);
+            try
+            {
+                return new GuardedEnumerator(_values.GetEnumerator(), _context, _span);
+            }
+            finally
+            {
+                ExitEnumeration();
+            }
+        }
+
+        private sealed class GuardedEnumerator : IEnumerator<object?>
+        {
+            private readonly IEnumerator _inner;
+            private readonly TemplateContext? _context;
+            private readonly SourceSpan _span;
+            private bool _disposed;
+
+            public GuardedEnumerator(IEnumerator inner, TemplateContext? context, SourceSpan span)
+            {
+                _inner = inner;
+                _context = context;
+                _span = span;
+            }
+
+            public object? Current => _inner.Current;
+
+            public bool MoveNext()
+            {
+                EnterEnumeration(_context, _span);
+                try
+                {
+                    return _inner.MoveNext();
+                }
+                finally
+                {
+                    ExitEnumeration();
+                }
+            }
+
+            public void Reset() => _inner.Reset();
+
+            public void Dispose()
+            {
+                if (!_disposed)
+                {
+                    _disposed = true;
+                    if (_inner is IDisposable disposable)
+                    {
+                        disposable.Dispose();
+                    }
+                }
+            }
         }
 
         public Type ElementType => typeof(object);
@@ -73,7 +218,7 @@ namespace Scriban.Runtime
 
         public virtual object? Transform(TemplateContext context, SourceSpan span, Func<object?, object?> apply, Type destType)
         {
-            return new ScriptRange(TransformImpl(apply));
+            return new ScriptRange(TransformImpl(apply), context, span, _depth + 1);
         }
 
         private IEnumerable TransformImpl(Func<object?, object?> apply)
@@ -86,12 +231,12 @@ namespace Scriban.Runtime
 
         public static ScriptRange? Offset(IEnumerable? list, int index)
         {
-            return list is null ? null : new ScriptRange(OffsetImpl(list, index));
+            return list is null ? null : new ScriptRange(OffsetImpl(list, index), GetContext(list), default, GetComposedDepth(list));
         }
 
         internal static ScriptRange? Offset(TemplateContext context, SourceSpan span, IEnumerable? list, int index)
         {
-            return list is null ? null : new ScriptRange(OffsetImpl(context, span, list, index));
+            return list is null ? null : new ScriptRange(OffsetImpl(context, span, list, index), context, span, GetComposedDepth(list));
         }
 
         private static IEnumerable OffsetImpl(IEnumerable list, int index)
@@ -130,12 +275,12 @@ namespace Scriban.Runtime
 
         public static ScriptRange? Limit(IEnumerable? list, int count)
         {
-            return list is null ? null : new ScriptRange(LimitImpl(list, count));
+            return list is null ? null : new ScriptRange(LimitImpl(list, count), GetContext(list), default, GetComposedDepth(list));
         }
 
         internal static ScriptRange? Limit(TemplateContext context, SourceSpan span, IEnumerable? list, int count)
         {
-            return list is null ? null : new ScriptRange(LimitImpl(context, span, list, count));
+            return list is null ? null : new ScriptRange(LimitImpl(context, span, list, count), context, span, GetComposedDepth(list));
         }
 
         private static IEnumerable LimitImpl(IEnumerable list, int count)
@@ -169,22 +314,22 @@ namespace Scriban.Runtime
 
         public static ScriptRange? Compact(IEnumerable? list)
         {
-            return list is null ? null : new ScriptRange(CompactImpl(list));
+            return list is null ? null : new ScriptRange(CompactImpl(list), GetContext(list), default, GetComposedDepth(list));
         }
 
         internal static ScriptRange? Compact(TemplateContext context, SourceSpan span, IEnumerable? list)
         {
-            return list is null ? null : new ScriptRange(CompactImpl(context, span, list));
+            return list is null ? null : new ScriptRange(CompactImpl(context, span, list), context, span, GetComposedDepth(list));
         }
 
         public static ScriptRange? Uniq(IEnumerable? list)
         {
-            return list is null ? null : new ScriptRange(list.Cast<object?>().Distinct());
+            return list is null ? null : new ScriptRange(list.Cast<object?>().Distinct(), GetContext(list), default, GetComposedDepth(list));
         }
 
         internal static ScriptRange? Uniq(TemplateContext context, SourceSpan span, IEnumerable? list)
         {
-            return list is null ? null : new ScriptRange(UniqImpl(context, span, list));
+            return list is null ? null : new ScriptRange(UniqImpl(context, span, list), context, span, GetComposedDepth(list));
         }
 
         public static ScriptRange Reverse(IEnumerable list)
@@ -194,7 +339,7 @@ namespace Scriban.Runtime
                 return new ScriptRange(Enumerable.Empty<object?>());
             }
 
-            return new ScriptRange(list.Cast<object?>().Reverse());
+            return new ScriptRange(list.Cast<object?>().Reverse(), GetContext(list), default, GetComposedDepth(list));
         }
 
         internal static ScriptRange Reverse(TemplateContext context, SourceSpan span, IEnumerable list)
@@ -204,7 +349,7 @@ namespace Scriban.Runtime
                 return new ScriptRange(Enumerable.Empty<object?>());
             }
 
-            return new ScriptRange(ReverseImpl(context, span, list));
+            return new ScriptRange(ReverseImpl(context, span, list), context, span, GetComposedDepth(list));
         }
 
 
@@ -272,32 +417,32 @@ namespace Scriban.Runtime
 
         public static ScriptRange BinaryOr(IEnumerable<object?> left, IEnumerable<object?> right)
         {
-            return new ScriptRange(left.Union(right));
+            return new ScriptRange(left.Union(right), GetContext(left, right), default, GetComposedDepth(left, right));
         }
 
         private static ScriptRange BinaryOr(TemplateContext context, SourceSpan span, IEnumerable<object?> left, IEnumerable<object?> right)
         {
-            return new ScriptRange(BinaryOrImpl(context, span, left, right));
+            return new ScriptRange(BinaryOrImpl(context, span, left, right), context, span, GetComposedDepth(left, right));
         }
 
         public static ScriptRange BinaryAnd(IEnumerable<object?> left, IEnumerable<object?> right)
         {
-            return new ScriptRange(left.Intersect(right));
+            return new ScriptRange(left.Intersect(right), GetContext(left, right), default, GetComposedDepth(left, right));
         }
 
         private static ScriptRange BinaryAnd(TemplateContext context, SourceSpan span, IEnumerable<object?> left, IEnumerable<object?> right)
         {
-            return new ScriptRange(BinaryAndImpl(context, span, left, right));
+            return new ScriptRange(BinaryAndImpl(context, span, left, right), context, span, GetComposedDepth(left, right));
         }
 
         public static ScriptRange ShiftLeft(IEnumerable left, object? value)
         {
-            return new ScriptRange(ShiftLeftImpl(left, value));
+            return new ScriptRange(ShiftLeftImpl(left, value), GetContext(left), default, GetComposedDepth(left));
         }
 
         private static ScriptRange ShiftLeft(TemplateContext context, SourceSpan span, IEnumerable left, object? value)
         {
-            return new ScriptRange(ShiftLeftImpl(context, span, left, value));
+            return new ScriptRange(ShiftLeftImpl(context, span, left, value), context, span, GetComposedDepth(left));
         }
 
         private static IEnumerable ShiftLeftImpl(IEnumerable left, object? value)
@@ -320,12 +465,12 @@ namespace Scriban.Runtime
 
         public static ScriptRange ShiftRight(object? value, IEnumerable right)
         {
-            return new ScriptRange(ShiftRightImpl(value, right));
+            return new ScriptRange(ShiftRightImpl(value, right), GetContext(right), default, GetComposedDepth(right));
         }
 
         private static ScriptRange ShiftRight(TemplateContext context, SourceSpan span, object? value, IEnumerable right)
         {
-            return new ScriptRange(ShiftRightImpl(context, span, value, right));
+            return new ScriptRange(ShiftRightImpl(context, span, value, right), context, span, GetComposedDepth(right));
         }
 
         private static IEnumerable ShiftRightImpl(object? value, IEnumerable right)
@@ -349,12 +494,12 @@ namespace Scriban.Runtime
 
         public static ScriptRange Multiply(IEnumerable left, int count)
         {
-            return new ScriptRange(MultiplyImpl(left, count));
+            return new ScriptRange(MultiplyImpl(left, count), GetContext(left), default, GetComposedDepth(left));
         }
 
         private static ScriptRange Multiply(TemplateContext context, SourceSpan span, IEnumerable left, int count)
         {
-            return new ScriptRange(MultiplyImpl(context, span, left, count));
+            return new ScriptRange(MultiplyImpl(context, span, left, count), context, span, GetComposedDepth(left));
         }
 
         private static IEnumerable MultiplyImpl(IEnumerable left, int count)
@@ -382,22 +527,22 @@ namespace Scriban.Runtime
 
         public static ScriptRange Divide(IEnumerable left, int count)
         {
-            return new ScriptRange(DivideImpl(left, count));
+            return new ScriptRange(DivideImpl(left, count), GetContext(left), default, GetComposedDepth(left));
         }
 
         private static ScriptRange Divide(TemplateContext context, SourceSpan span, IEnumerable left, int count)
         {
-            return new ScriptRange(DivideImpl(context, span, left, count));
+            return new ScriptRange(DivideImpl(context, span, left, count), context, span, GetComposedDepth(left));
         }
 
         public static ScriptRange Modulus(IEnumerable left, int count)
         {
-            return new ScriptRange(ModulusImpl(left, count));
+            return new ScriptRange(ModulusImpl(left, count), GetContext(left), default, GetComposedDepth(left));
         }
 
         private static ScriptRange Modulus(TemplateContext context, SourceSpan span, IEnumerable left, int count)
         {
-            return new ScriptRange(ModulusImpl(context, span, left, count));
+            return new ScriptRange(ModulusImpl(context, span, left, count), context, span, GetComposedDepth(left));
         }
 
         private static IEnumerable DivideImpl(IEnumerable left, int count)
@@ -455,15 +600,15 @@ namespace Scriban.Runtime
 
             if (right is null)
             {
-                return new ScriptRange(left ?? throw new InvalidOperationException("left"));
+                return new ScriptRange(left ?? throw new InvalidOperationException("left"), GetContext(left), default, GetComposedDepth(left));
             }
 
             if (left is null)
             {
-                return new ScriptRange(right ?? throw new InvalidOperationException("right"));
+                return new ScriptRange(right ?? throw new InvalidOperationException("right"), GetContext(right), default, GetComposedDepth(right));
             }
 
-            return new ScriptRange(ConcatImpl(left, right));
+            return new ScriptRange(ConcatImpl(left, right), GetContext(left, right), default, GetComposedDepth(left, right));
         }
 
         internal static ScriptRange? Concat(TemplateContext context, SourceSpan span, IEnumerable? left, IEnumerable? right)
@@ -475,15 +620,15 @@ namespace Scriban.Runtime
 
             if (right is null)
             {
-                return new ScriptRange(left ?? throw new InvalidOperationException("left"));
+                return new ScriptRange(left ?? throw new InvalidOperationException("left"), context, span, GetComposedDepth(left));
             }
 
             if (left is null)
             {
-                return new ScriptRange(right ?? throw new InvalidOperationException("right"));
+                return new ScriptRange(right ?? throw new InvalidOperationException("right"), context, span, GetComposedDepth(right));
             }
 
-            return new ScriptRange(ConcatImpl(context, span, left, right));
+            return new ScriptRange(ConcatImpl(context, span, left, right), context, span, GetComposedDepth(left, right));
         }
 
         private static IEnumerable ConcatImpl(IEnumerable left, IEnumerable right)
@@ -830,6 +975,27 @@ namespace Scriban.Runtime
             return values is IQueryable ? TemplateContext.LoopType.Queryable : TemplateContext.LoopType.Default;
         }
 
+        private IList EnsureMutableList()
+        {
+            if (_values is IList list && !list.IsFixedSize && list is not ScriptRange)
+            {
+                return list;
+            }
+
+            var materialized = new ScriptArray();
+            using (var enumerator = GetEnumerator())
+            {
+                while (enumerator.MoveNext())
+                {
+                    materialized.Add(enumerator.Current);
+                }
+            }
+
+            _values = materialized;
+            _depth = 1;
+            return materialized;
+        }
+
         public void Add(object? item)
         {
             AddImpl(item);
@@ -837,12 +1003,7 @@ namespace Scriban.Runtime
 
         private int AddImpl(object? item)
         {
-            var list = _values as IList;
-            if (list is null || list.IsFixedSize)
-            {
-                _values = list = new ScriptArray(_values);
-            }
-            return list.Add(item);
+            return EnsureMutableList().Add(item);
         }
 
         int IList.Add(object? value)
@@ -853,32 +1014,38 @@ namespace Scriban.Runtime
         public void Clear()
         {
             _values = Enumerable.Empty<object>();
+            _depth = 1;
         }
 
         public bool Contains(object? item)
         {
-            if (_values is IList list) return list.Contains(item);
-            return _values.Cast<object>().Any(value => value == item);
+            if (_values is IList list && list is not ScriptRange) return list.Contains(item);
+            using var enumerator = GetEnumerator();
+            while (enumerator.MoveNext())
+            {
+                if (enumerator.Current == item) return true;
+            }
+            return false;
         }
 
         public void CopyTo(object?[] array, int arrayIndex)
         {
-            if (_values is IList list) list.CopyTo(array, arrayIndex);
-
-            foreach (var value in _values)
+            if (_values is IList list && list is not ScriptRange)
             {
-                array[arrayIndex++] = value;
+                list.CopyTo(array, arrayIndex);
+                return;
+            }
+
+            using var enumerator = GetEnumerator();
+            while (enumerator.MoveNext())
+            {
+                array[arrayIndex++] = enumerator.Current;
             }
         }
 
         public bool Remove(object? item)
         {
-            var list = _values as IList;
-            if (list is null)
-            {
-                _values = list = new ScriptArray(_values);
-            }
-
+            var list = EnsureMutableList();
             var contains = list.Contains(item);
             list.Remove(item);
             return contains;
@@ -886,11 +1053,16 @@ namespace Scriban.Runtime
 
         void ICollection.CopyTo(Array array, int index)
         {
-            if (_values is ICollection list) list.CopyTo(array, index);
-
-            foreach (var value in _values)
+            if (_values is ICollection list && list is not ScriptRange)
             {
-                array.SetValue(value, index++);
+                list.CopyTo(array, index);
+                return;
+            }
+
+            using var enumerator = GetEnumerator();
+            while (enumerator.MoveNext())
+            {
+                array.SetValue(enumerator.Current, index++);
             }
         }
 
@@ -898,8 +1070,14 @@ namespace Scriban.Runtime
         {
             get
             {
-                if (_values is IList list) return list.Count;
-                return _values.Cast<object>().Count();
+                if (_values is IList list && list is not ScriptRange) return list.Count;
+                int count = 0;
+                using var enumerator = GetEnumerator();
+                while (enumerator.MoveNext())
+                {
+                    count++;
+                }
+                return count;
             }
         }
 
@@ -911,11 +1089,12 @@ namespace Scriban.Runtime
 
         public int IndexOf(object? item)
         {
-            if (_values is IList list) return list.IndexOf(item);
+            if (_values is IList list && list is not ScriptRange) return list.IndexOf(item);
             int index = 0;
-            foreach (var value in _values)
+            using var enumerator = GetEnumerator();
+            while (enumerator.MoveNext())
             {
-                if (value == item) return index;
+                if (enumerator.Current == item) return index;
                 index++;
             }
 
@@ -924,13 +1103,7 @@ namespace Scriban.Runtime
 
         public void Insert(int index, object? item)
         {
-            var list = _values as IList;
-            if (list is null)
-            {
-                _values = list = new ScriptArray(_values);
-            }
-
-            list.Insert(index, item);
+            EnsureMutableList().Insert(index, item);
         }
 
         void IList.Remove(object? value)
@@ -940,12 +1113,7 @@ namespace Scriban.Runtime
 
         public void RemoveAt(int index)
         {
-            var list = _values as IList;
-            if (list is null)
-            {
-                _values = list = new ScriptArray(_values);
-            }
-            list.RemoveAt(index);
+            EnsureMutableList().RemoveAt(index);
         }
 
         bool IList.IsFixedSize => false;
@@ -954,19 +1122,21 @@ namespace Scriban.Runtime
         {
             get
             {
-                if (_values is IList list) return list[index];
-                return _values.Cast<object>().ElementAtOrDefault(index);
+                if (_values is IList list && list is not ScriptRange) return list[index];
+                if (index < 0) return null;
+                int current = 0;
+                using var enumerator = GetEnumerator();
+                while (enumerator.MoveNext())
+                {
+                    if (current == index) return enumerator.Current;
+                    current++;
+                }
+                return null;
             }
 
             set
             {
-                var list = _values as IList;
-                if (list is null)
-                {
-                    _values = list = new ScriptArray(_values);
-                }
-
-                list[index] = value;
+                EnsureMutableList()[index] = value;
             }
         }
     }

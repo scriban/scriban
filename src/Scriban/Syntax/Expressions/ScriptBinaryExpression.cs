@@ -868,9 +868,9 @@ namespace Scriban.Syntax
                 case ScriptBinaryOperator.CompareLessOrEqual:
                     return left <= right;
                 case ScriptBinaryOperator.RangeInclude:
-                    return new ScriptRange(RangeInclude(context, span, left, right));
+                    return new ScriptRange(RangeInclude(context, span, left, right), context, span, 1);
                 case ScriptBinaryOperator.RangeExclude:
-                    return new ScriptRange(RangeExclude(context, span, left, right));
+                    return new ScriptRange(RangeExclude(context, span, left, right), context, span, 1);
             }
             throw new ScriptRuntimeException(span, $"The operator `{op.ToText()}` is not implemented for long<->long");
         }
@@ -940,9 +940,9 @@ namespace Scriban.Syntax
                 case ScriptBinaryOperator.CompareLessOrEqual:
                     return left <= right;
                 case ScriptBinaryOperator.RangeInclude:
-                    return new ScriptRange(RangeInclude(context, span, left, right));
+                    return new ScriptRange(RangeInclude(context, span, left, right), context, span, 1);
                 case ScriptBinaryOperator.RangeExclude:
-                    return new ScriptRange(RangeExclude(context, span, left, right));
+                    return new ScriptRange(RangeExclude(context, span, left, right), context, span, 1);
             }
             throw new ScriptRuntimeException(span, $"The operator `{op.ToText()}` is not implemented for long<->long");
         }

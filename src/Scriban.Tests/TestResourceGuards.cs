@@ -3,11 +3,14 @@
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Scriban.Functions;
+using Scriban.Parsing;
 using Scriban.Runtime;
 using Scriban.Syntax;
 
@@ -306,6 +309,440 @@ public class TestResourceGuards
         var value = new DecoratedScriptObject { ["a"] = 1 };
         Assert.AreEqual("<{a: 1}>", value.ToString(null, context));
         Assert.AreEqual("<{a: 1}>", context.ObjectToString(value));
+    }
+
+    [Test]
+    public void RegexReplaceRejectsCatastrophicExpansionBeforeAllocating()
+    {
+        var text = new string('a', 500_000);
+        var replace = string.Concat(Enumerable.Repeat("$0", 500_000));
+        var context = new TemplateContext { LimitToString = 1_048_576, OutputLimit = 0 };
+
+        // Would try to allocate 250 billion chars (~500 GB) if match.Result ran before validation.
+        var ex = Assert.Throws<InvalidOperationException>(() => RegexFunctions.Replace(context, text, ".+", replace));
+        StringAssert.Contains("LimitToString", ex!.Message);
+
+        // Same via template evaluation
+        var globals = new ScriptObject { ["s"] = text, ["r"] = replace };
+        context.PushGlobal(globals);
+        var templateEx = Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ s | regex.replace '.+' r }}").Evaluate(context));
+        StringAssert.Contains("LimitToString", templateEx!.Message);
+
+        // Other expansion tokens with catastrophic expansion
+        foreach (var token in new[] { "$&", "$1", "${g}", "$_", "$+" })
+        {
+            var hugeReplace = string.Concat(Enumerable.Repeat(token, 500_000));
+            var tokenEx = Assert.Throws<InvalidOperationException>(() => RegexFunctions.Replace(context, text, "(?<g>.+)", hugeReplace));
+            StringAssert.Contains("LimitToString", tokenEx!.Message);
+        }
+
+        // Prefix ($`) and suffix ($') catastrophic expansion
+        var midText = new string('a', 250_000) + "X" + new string('b', 250_000);
+        Assert.Throws<InvalidOperationException>(() =>
+            RegexFunctions.Replace(context, midText, "X", string.Concat(Enumerable.Repeat("$`", 500_000))));
+        Assert.Throws<InvalidOperationException>(() =>
+            RegexFunctions.Replace(context, midText, "X", string.Concat(Enumerable.Repeat("$'", 500_000))));
+    }
+
+    [TestCase("abcde", "(c)", "$&", "abcde")]
+    [TestCase("abcde", "(c)", "$0$0", "abccde")]
+    [TestCase("abcde", "(b)(c)", "$1-$2-$01-${1}-${02}", "ab-c-b-b-cde")]
+    [TestCase("abcde", "(?<mid>bcd)", "[${mid}|$1|$+]", "a[bcd|bcd|bcd]e")]
+    [TestCase("abcde", "c", "[$`|$'|$_|$$|$|$x|${missing}|${foo$0}|${unclosed]", "ab[ab|de|abcde|$|$|$x|${missing}|${fooc}|${unclosed]de")]
+    [TestCase("xaby", "(?<5>a)(b)", "$5|$1|$2|$+", "xa|b|$2|ay")]
+    [TestCase("ab", "(a)(b)", "$12|${12}|$00|$0001", "$12|${12}|ab|a")]
+    [TestCase("abc", "b", "$$$$", "a$$c")]
+    [TestCase("abc", "b", "$", "a$c")]
+    public void RegexReplaceSubstitutionLimitsAndParity(string text, string pattern, string replace, string expected)
+    {
+        var dotNetResult = Regex.Replace(text, pattern, replace);
+        Assert.AreEqual(expected, dotNetResult);
+
+        // Exact boundary succeeds
+        var exactContext = new TemplateContext { LimitToString = expected.Length };
+        Assert.AreEqual(expected, RegexFunctions.Replace(exactContext, text, pattern, replace));
+
+        // LimitToString - 1 throws
+        if (expected.Length > 1)
+        {
+            var smallContext = new TemplateContext { LimitToString = expected.Length - 1 };
+            var ex = Assert.Throws<InvalidOperationException>(() => RegexFunctions.Replace(smallContext, text, pattern, replace));
+            StringAssert.Contains("LimitToString", ex!.Message);
+        }
+
+        // Disabled limits (0 and negative) succeed
+        Assert.AreEqual(expected, RegexFunctions.Replace(new TemplateContext { LimitToString = 0 }, text, pattern, replace));
+        Assert.AreEqual(expected, RegexFunctions.Replace(new TemplateContext { LimitToString = -1 }, text, pattern, replace));
+    }
+
+    [Test]
+    public void RegexReplaceChecksTrailingTextAndNullArguments()
+    {
+        var context = new TemplateContext { LimitToString = 10 };
+        Assert.Throws<InvalidOperationException>(() => RegexFunctions.Replace(context, "a" + new string('b', 15), "a", "x"));
+        Assert.AreEqual("x" + new string('b', 9), RegexFunctions.Replace(context, "a" + new string('b', 9), "a", "x"));
+
+        Assert.Throws<ArgumentNullException>(() => RegexFunctions.Replace(null!, "a", "a", "b"));
+        Assert.Throws<ArgumentNullException>(() => RegexFunctions.Replace(context, null!, "a", "b"));
+        Assert.Throws<ArgumentNullException>(() => RegexFunctions.Replace(context, "a", null!, "b"));
+        Assert.Throws<ArgumentNullException>(() => RegexFunctions.Replace(context, "a", "a", null!));
+    }
+
+    [Test]
+    public void RegexMatchesEnforcesLoopLimitAndStringLimit()
+    {
+        // Lookahead expansion would allocate ~10 GB across 100K matches without guards
+        var bigText = new string('a', 100_000);
+        var stringLimitContext = new TemplateContext { LimitToString = 100_000, LoopLimit = 0 };
+        var strEx = Assert.Throws<InvalidOperationException>(() => RegexFunctions.Matches(stringLimitContext, bigText, "(?=(.+))"));
+        StringAssert.Contains("LimitToString", strEx!.Message);
+
+        // LoopLimit enforcement
+        var loopLimitContext = new TemplateContext { LimitToString = 0, LoopLimit = 5 };
+        var loopEx = Assert.Throws<ScriptRuntimeException>(() => RegexFunctions.Matches(loopLimitContext, "a b c d e f g", @"\w+"));
+        StringAssert.Contains("iteration limit `5`", loopEx!.Message);
+
+        // Capturing groups also bounded by LoopLimit
+        var groupPattern = string.Concat(Enumerable.Repeat("()", 20));
+        var groupLoopEx = Assert.Throws<ScriptRuntimeException>(() => RegexFunctions.Matches(loopLimitContext, "a", groupPattern));
+        StringAssert.Contains("iteration limit `5`", groupLoopEx!.Message);
+
+        // Exact LimitToString boundary (["ab", "a", "b"] -> total 4 chars)
+        var exactContext = new TemplateContext { LimitToString = 4, LoopLimit = 10 };
+        var matches = RegexFunctions.Matches(exactContext, "ab", "(a)(b)");
+        Assert.AreEqual(1, matches.Count);
+        var first = (ScriptArray)matches[0]!;
+        CollectionAssert.AreEqual(new[] { "ab", "a", "b" }, first);
+
+        // One below boundary throws
+        var belowContext = new TemplateContext { LimitToString = 3, LoopLimit = 10 };
+        Assert.Throws<InvalidOperationException>(() => RegexFunctions.Matches(belowContext, "ab", "(a)(b)"));
+
+        // Disabled limits allow full matches
+        var disabledContext = new TemplateContext { LimitToString = 0, LoopLimit = 0 };
+        var all = RegexFunctions.Matches(disabledContext, "a1 b2 c3", @"(\w)(\d)");
+        Assert.AreEqual(3, all.Count);
+        CollectionAssert.AreEqual(new[] { "b2", "b", "2" }, (ScriptArray)all[1]!);
+
+        // Cancellation
+        var cancelledContext = new TemplateContext { CancellationToken = new CancellationToken(true) };
+        Assert.Throws<ScriptAbortException>(() => RegexFunctions.Matches(cancelledContext, "abc", "a"));
+    }
+
+    [TestCase("", "", null)]
+    [TestCase("a", "", null)]
+    [TestCase("ab", "", null)]
+    [TestCase("", ",", null)]
+    [TestCase(",", ",", null)]
+    [TestCase("a,b", ",", null)]
+    [TestCase(",a,b,", ",", null)]
+    [TestCase("abc", "z", null)]
+    [TestCase("ab", "(?=(.+))", null)]
+    [TestCase("ab", "(a)?", null)]
+    [TestCase("a", "(a)|(b)", null)]
+    [TestCase("ab", "(a)(b)?", null)]
+    [TestCase("aba", "(b)?", null)]
+    [TestCase("abc", "^|$", null)]
+    [TestCase("abc", @"\b", null)]
+    [TestCase("aaa", "a*", null)]
+    [TestCase("aba", "a*", null)]
+    [TestCase("ab", "a*", null)]
+    [TestCase("ba", "a*", null)]
+    [TestCase("aa", "a?", null)]
+    [TestCase("ab", "(?=b)", null)]
+    [TestCase("ab", "(?<=a)", null)]
+    [TestCase("ab", "(?<=a)(?=b)", null)]
+    [TestCase("xaby", "(?<name>a)(b)", null)]
+    [TestCase("xaby", "((a)(b))", null)]
+    [TestCase("xabcy", "(a)(x)?(b)", null)]
+    [TestCase("xaby", "(?<5>a)(b)", null)]
+    [TestCase("xby", "(?<5>a)?(b)", null)]
+    [TestCase("xaby", "(?<2>a)(?<5>b)", null)]
+    [TestCase("xaby", "(?<5>a)(?<2>b)", null)]
+    [TestCase("xay", "(?<a>a)|(?<b>b)", null)]
+    [TestCase("aBbA", "b", "i")]
+    [TestCase("a\nb", "^", "m")]
+    public void RegexSplitMatchesDotNetRegexSplitOnEdgeCases(string text, string pattern, string? options)
+    {
+        var regexOptions = RegexOptions.None;
+        if (options is not null)
+        {
+            if (options.Contains('i')) regexOptions |= RegexOptions.IgnoreCase;
+            if (options.Contains('m')) regexOptions |= RegexOptions.Multiline;
+            if (options.Contains('s')) regexOptions |= RegexOptions.Singleline;
+            if (options.Contains('x')) regexOptions |= RegexOptions.IgnorePatternWhitespace;
+        }
+
+        var expected = Regex.Split(text, pattern, regexOptions);
+        var context = new TemplateContext { LimitToString = 0, LoopLimit = 0 };
+        var actual = RegexFunctions.Split(context, text, pattern, options);
+        CollectionAssert.AreEqual(expected, actual);
+    }
+
+    [Test]
+    public void RegexSplitEnforcesLoopLimitAndStringLimit()
+    {
+        // Lookahead capturing group expansion would allocate ~10 GB without guards
+        var bigText = new string('a', 100_000);
+        var stringLimitContext = new TemplateContext { LimitToString = 100_000, LoopLimit = 0 };
+        var strEx = Assert.Throws<InvalidOperationException>(() => RegexFunctions.Split(stringLimitContext, bigText, "(?=(.+))"));
+        StringAssert.Contains("LimitToString", strEx!.Message);
+
+        // Empty pattern split on huge string hits LoopLimit instead of returning 1,000,002 elements
+        var hugeText = new string('a', 100_000);
+        var loopContext = new TemplateContext { LimitToString = 0, LoopLimit = 50 };
+        var loopEx = Assert.Throws<ScriptRuntimeException>(() => RegexFunctions.Split(loopContext, hugeText, ""));
+        StringAssert.Contains("iteration limit `50`", loopEx!.Message);
+
+        // Exact LimitToString boundary (["a", "-", "b"] -> total 3 chars)
+        var exactContext = new TemplateContext { LimitToString = 3, LoopLimit = 10 };
+        CollectionAssert.AreEqual(new[] { "a", "-", "b" }, RegexFunctions.Split(exactContext, "a-b", "(-)"));
+
+        // One below boundary throws
+        var belowContext = new TemplateContext { LimitToString = 2, LoopLimit = 10 };
+        Assert.Throws<InvalidOperationException>(() => RegexFunctions.Split(belowContext, "a-b", "(-)"));
+
+        // No-match case respects LimitToString
+        Assert.Throws<InvalidOperationException>(() => RegexFunctions.Split(belowContext, "abc", ","));
+
+        // Disabled limits succeed
+        var disabledContext = new TemplateContext { LimitToString = -1, LoopLimit = 0 };
+        CollectionAssert.AreEqual(new[] { "a", "b", "c", "d" }, RegexFunctions.Split(disabledContext, "a,b,c,d", ","));
+
+        // Cancellation
+        var cancelledContext = new TemplateContext { CancellationToken = new CancellationToken(true) };
+        Assert.Throws<ScriptAbortException>(() => RegexFunctions.Split(cancelledContext, "a,b", ","));
+    }
+
+    [Test]
+    public void ScriptRangeNormalChainedPipelinesSucceed()
+    {
+        const string script = """
+            {{
+                func inc(x); ret x + 1; end
+                func is_even(x); ret x % 2 == 0; end
+                a = 1..10 | array.concat [11, 12] | array.offset 1 | array.limit 10 | array.compact | array.uniq | array.reverse | array.each @inc | array.filter @is_even
+                a = (a << 100) | array.offset 0 | array.limit 10
+                a = (0 >> a) | array.offset 0 | array.limit 10
+                a = (a + [200]) | array.offset 0 | array.limit 15
+                a | array.first
+            }}
+            """;
+        var context = new TemplateContext();
+        Assert.AreEqual("0", Template.Parse(script).Render(context).Trim());
+    }
+
+    [TestCase("a = a + a", "a | array.first")]
+    [TestCase("a = a | array.concat a", "a | array.first")]
+    [TestCase("a = a << 1", "a | array.first")]
+    [TestCase("a = 1 >> a", "for x in a; end")]
+    [TestCase("a = a | array.offset 0", "a | array.first")]
+    [TestCase("a = a | array.limit 1", "a | array.first")]
+    [TestCase("a = a | array.compact", "a | array.first")]
+    [TestCase("a = a | array.uniq", "a | array.first")]
+    [TestCase("a = a | array.reverse", "a | array.first")]
+    [TestCase("a = a * 2", "a | array.first")]
+    [TestCase("a = a / 2", "a | array.first")]
+    [TestCase("a = a % 1", "a | array.first")]
+    [TestCase("a = a | array.each @id", "a | array.first")]
+    [TestCase("a = a | array.filter @keep", "a | array.first")]
+    [TestCase("a = a | array.map 'v'", "a | array.first")]
+    public void ScriptRangeDeepLazyCompositionThrowsCleanlyAndRecovers(string step, string consume)
+    {
+        var script = $$$"""
+            {{
+                func id(x); ret x; end
+                func keep(x); ret true; end
+                a = 1..1
+                for i in 1..200
+                    {{{step}}}
+                end
+                {{{consume}}}
+            }}
+            """;
+        var context = new TemplateContext();
+        var ex = Assert.Throws<ScriptRuntimeException>(() => Template.Parse(script).Render(context));
+        StringAssert.Contains("depth limit", ex!.Message);
+
+        // Subsequent render on the same context and thread must work cleanly (depth state restored in finally)
+        Assert.AreEqual("1", Template.Parse("{{ (1..5 | array.offset 0 | array.limit 2) | array.first }}").Render(context));
+    }
+
+    [Test]
+    public void ScriptRangeContextlessAndDisabledRecursiveLimitAreProtected()
+    {
+        // Contextless ScriptRange composition hits default depth limit cleanly
+        var range = new ScriptRange(new object?[] { 1 });
+        var ex = Assert.Throws<ScriptRuntimeException>(() =>
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                range = ScriptRange.Concat(range, range)!;
+            }
+        });
+        StringAssert.Contains("depth limit", ex!.Message);
+
+        // Contextless ArrayFunctions.First on a valid nested range works and restores depth state
+        var validRange = new ScriptRange(new object?[] { 42 });
+        for (var i = 0; i < 20; i++)
+        {
+            validRange = ScriptRange.Offset(validRange, 0)!;
+        }
+        Assert.AreEqual(42, ArrayFunctions.First(validRange));
+
+        // Even with RecursiveLimit = 0 (logical limit disabled), EnsureSufficientExecutionStack protects against StackOverflowException
+        var context = new TemplateContext { RecursiveLimit = 0, LoopLimit = 0 };
+        var deep = new ScriptRange(new object?[] { 7 }, context, default, 1);
+        for (var i = 0; i < 6000; i++)
+        {
+            deep = ScriptRange.Concat(context, default, deep, deep)!;
+        }
+        var stackEx = Assert.Throws<ScriptRuntimeException>(() => ArrayFunctions.First(deep));
+        StringAssert.Contains("stack overflow", stackEx!.Message);
+
+        // Subsequent enumeration on the same thread still works cleanly
+        Assert.AreEqual(42, ArrayFunctions.First(validRange));
+
+        // BinaryOr, BinaryAnd, and Transform also enforce depth limits
+        var orRange = new ScriptRange(new object?[] { 1 });
+        Assert.Throws<ScriptRuntimeException>(() =>
+        {
+            for (var i = 0; i < 200; i++) orRange = ScriptRange.BinaryOr(orRange, orRange);
+        });
+
+        var andRange = new ScriptRange(new object?[] { 1 });
+        Assert.Throws<ScriptRuntimeException>(() =>
+        {
+            for (var i = 0; i < 200; i++) andRange = ScriptRange.BinaryAnd(andRange, andRange);
+        });
+
+        var transformContext = new TemplateContext();
+        var transformRange = new ScriptRange(new object?[] { 1 });
+        Assert.Throws<ScriptRuntimeException>(() =>
+        {
+            for (var i = 0; i < 200; i++) transformRange = (ScriptRange)transformRange.Transform(transformContext, default, x => x, typeof(object))!;
+        });
+    }
+
+    [Test]
+    public async Task IncludeJoinEnforcesLimitToStringWithoutValueEncoder()
+    {
+        var loader = new InMemoryTemplateLoader(new Dictionary<string, string>
+        {
+            ["a"] = "123",
+            ["b"] = "456",
+            ["empty"] = ""
+        });
+
+        // Over limit via plain separators / start / end / rendered templates (ValueEncoder == null)
+        var template = Template.Parse("{{ x = include_join ['a', 'b'] '---' '[' ']' }}");
+        var overContext = new TemplateContext { TemplateLoader = loader, LimitToString = 10, OutputLimit = 0 };
+        var syncEx = Assert.Throws<ScriptRuntimeException>(() => template.Render(overContext));
+        StringAssert.Contains("LimitToString", syncEx!.Message);
+        var asyncEx = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(overContext));
+        StringAssert.Contains("LimitToString", asyncEx!.Message);
+
+        // Exact boundary ("[123---456]" == 11 chars) succeeds in sync and async
+        var exactSizeTemplate = Template.Parse("{{ x = include_join ['a', 'b'] '---' '[' ']'; x | string.size }}");
+        var exactContext = new TemplateContext { TemplateLoader = loader, LimitToString = 11, OutputLimit = 0 };
+        Assert.AreEqual("11", exactSizeTemplate.Render(exactContext));
+        Assert.AreEqual("11", await exactSizeTemplate.RenderAsync(exactContext));
+        var exactTemplate = Template.Parse("{{ include_join ['a', 'b'] '---' '[' ']' }}");
+        Assert.AreEqual("[123---456]", exactTemplate.Render(new TemplateContext { TemplateLoader = loader, LimitToString = 12, OutputLimit = 0 }));
+        Assert.AreEqual("[123---456]", await exactTemplate.RenderAsync(new TemplateContext { TemplateLoader = loader, LimitToString = 12, OutputLimit = 0 }));
+
+        // Disabled limits (0 and negative) succeed in sync and async
+        foreach (var disabledLimit in new[] { 0, -1 })
+        {
+            var disabledContext = new TemplateContext { TemplateLoader = loader, LimitToString = disabledLimit, OutputLimit = 0 };
+            Assert.AreEqual("[123---456]", exactTemplate.Render(disabledContext));
+            Assert.AreEqual("[123---456]", await exactTemplate.RenderAsync(disabledContext));
+        }
+
+        // Plain separator accumulation with empty templates also enforces LimitToString when ValueEncoder == null
+        var sepTemplate = Template.Parse("{{ x = include_join ['empty', 'empty', 'empty'] '123456' }}");
+        var sepContext = new TemplateContext { TemplateLoader = loader, LimitToString = 11, OutputLimit = 0 };
+        Assert.Throws<ScriptRuntimeException>(() => sepTemplate.Render(sepContext));
+        Assert.ThrowsAsync<ScriptRuntimeException>(async () => await sepTemplate.RenderAsync(sepContext));
+    }
+
+    [Test]
+    public void TruncatewordsEnforcesLimitToStringInScribanAndLiquid()
+    {
+        // Scriban doubling loop stops at LimitToString
+        var scribanLoop = Template.Parse("{{ s = 'a b'; for i in 1..25; s = s | string.truncatewords 1 s; end }}");
+        var scribanCtx = new TemplateContext { LimitToString = 64, OutputLimit = 0 };
+        var scribanEx = Assert.Throws<ScriptRuntimeException>(() => scribanLoop.Evaluate(scribanCtx));
+        StringAssert.Contains("LimitToString", scribanEx!.Message);
+
+        // Liquid doubling loop stops at LimitToString
+        var liquidLoop = Template.ParseLiquid("{% assign s = 'a b' %}{% for i in (1..25) %}{% assign s = s | truncatewords: 1, s %}{% endfor %}");
+        var liquidCtx = new LiquidTemplateContext { LimitToString = 64, OutputLimit = 0 };
+        var liquidEx = Assert.Throws<ScriptRuntimeException>(() => liquidLoop.Render(liquidCtx));
+        StringAssert.Contains("LimitToString", liquidEx!.Message);
+
+        // Custom ellipsis boundary ("hello" + "12345" = 10 chars) in Scriban and Liquid
+        Assert.AreEqual("hello12345", Template.Parse("{{ 'hello world' | string.truncatewords 1 '12345' }}").Evaluate(new TemplateContext { LimitToString = 10 }));
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ 'hello world' | string.truncatewords 1 '12345' }}").Evaluate(new TemplateContext { LimitToString = 9 }));
+        Assert.AreEqual("hello12345", Template.Parse("{{ 'hello world' | string.truncatewords 1 '12345' }}").Evaluate(new TemplateContext { LimitToString = 0 }));
+        Assert.AreEqual("hello12345", Template.Parse("{{ 'hello world' | string.truncatewords 1 '12345' }}").Evaluate(new TemplateContext { LimitToString = -1 }));
+
+        Assert.AreEqual("hello12345", Template.ParseLiquid("{% assign r = 'hello world' | truncatewords: 1, '12345' %}{{ r | size }}").Render(new LiquidTemplateContext { LimitToString = 10, OutputLimit = 0 }) == "10" ? "hello12345" : "mismatch");
+        Assert.AreEqual("hello12345", Template.ParseLiquid("{{ 'hello world' | truncatewords: 1, '12345' }}").Render(new LiquidTemplateContext { LimitToString = 11, OutputLimit = 0 }));
+        Assert.Throws<ScriptRuntimeException>(() => Template.ParseLiquid("{{ 'hello world' | truncatewords: 1, '12345' }}").Render(new LiquidTemplateContext { LimitToString = 9, OutputLimit = 0 }));
+        Assert.AreEqual("hello12345", Template.ParseLiquid("{{ 'hello world' | truncatewords: 1, '12345' }}").Render(new LiquidTemplateContext { LimitToString = 0, OutputLimit = 0 }));
+        Assert.AreEqual("hello12345", Template.ParseLiquid("{{ 'hello world' | truncatewords: 1, '12345' }}").Render(new LiquidTemplateContext { LimitToString = -1, OutputLimit = 0 }));
+
+        // count == 0 with oversized ellipsis
+        Assert.Throws<ScriptRuntimeException>(() => Template.Parse("{{ 'hello world' | string.truncatewords 0 '12345' }}").Evaluate(new TemplateContext { LimitToString = 4 }));
+
+        // Legacy 3-arg overload parity
+        var unlimited = new TemplateContext { LimitToString = 0 };
+        foreach (var text in new[] { null, "", "   ", "one", "one two three", "  leading  tabs\tand\nlines  " })
+        {
+            Assert.AreEqual(StringFunctions.Truncatewords(text, 2, "--"), StringFunctions.Truncatewords(unlimited, text, 2, "--"));
+        }
+    }
+
+    [Test]
+    public void StringFunctionsTlsBuilderNotCorruptedAfterException()
+    {
+        var smallContext = new TemplateContext { LimitToString = 6 };
+        // "hello" (5 chars) is appended to _tlsBuilder, then ellipsis "12345" exceeds LimitToString = 6 and throws.
+        Assert.Throws<InvalidOperationException>(() => StringFunctions.Truncatewords(smallContext, "hello world", 1, "12345"));
+
+        // Subsequent calls on the same thread using _tlsBuilder must not see leftover "hello"
+        Assert.AreEqual("Abc", StringFunctions.Capitalize("abc"));
+        Assert.AreEqual("Foo Bar", StringFunctions.Capitalizewords("foo bar"));
+        Assert.AreEqual("hello-world", StringFunctions.Handleize("Hello World"));
+        Assert.AreEqual("a...", StringFunctions.Truncate("abcdef", 4));
+        Assert.AreEqual("one two...", StringFunctions.Truncatewords(new TemplateContext(), "one two three", 2));
+        Assert.AreEqual("098f6bcd4621d373cade4e832627b4f6", StringFunctions.Md5("test"));
+    }
+
+    [Test]
+    public void StringTruncateHandlesIntMinValueWithoutUnderflow()
+    {
+        Assert.AreEqual("...", StringFunctions.Truncate("hello", int.MinValue));
+        Assert.AreEqual("!", StringFunctions.Truncate("hello", int.MinValue, "!"));
+        Assert.AreEqual("...", StringFunctions.Truncate("hello", int.MinValue + 1, "..."));
+        Assert.AreEqual("", StringFunctions.Truncate("", int.MinValue));
+    }
+
+    private sealed class InMemoryTemplateLoader : ITemplateLoader
+    {
+        private readonly Dictionary<string, string> _templates;
+
+        public InMemoryTemplateLoader(Dictionary<string, string> templates)
+        {
+            _templates = templates;
+        }
+
+        public string GetPath(TemplateContext context, SourceSpan callerSpan, string templateName) => templateName;
+
+        public string Load(TemplateContext context, SourceSpan callerSpan, string templatePath) => _templates[templatePath];
+
+        public ValueTask<string?> LoadAsync(TemplateContext context, SourceSpan callerSpan, string templatePath) => new(_templates[templatePath]);
     }
 
     private sealed class DecoratedScriptObject : ScriptObject
