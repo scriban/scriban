@@ -1486,6 +1486,8 @@ Note
 If the result of the separated templates is empty, the prefix and suffix will not be output.
 The result of this function can also be stored in a variable.
 
+When the values written by a template are [encoded](../runtime/safe-runtime#encoding-the-values-written-by-a-template), a plain separator or delimiter is encoded like any other value. Use the `tpl:` form to output markup between the templates.
+
 
 ### 9.12 `ret <expression>?`
 
