@@ -26,14 +26,14 @@ namespace Scriban.Functions
         /// <summary>
         /// This object is readonly, should not be modified by any other objects internally.
         /// </summary>
-        private static readonly DefaultBuiltins Default = new DefaultBuiltins();
+        internal static readonly ScriptObject Default = new DefaultBuiltins();
 
         public LiquidBuiltinsFunctions() : base(50, false)
         {
             // We copy the default scriban objects
-            ((ScriptObject)BuiltinFunctions.Default.Clone(true)).CopyTo(this);
+            BuiltinFunctions.CopyWritableCloneTo(BuiltinFunctions.Default, this);
             // And we create the liquid alias
-            ((ScriptObject)Default.Clone(false)).CopyTo(this);
+            BuiltinFunctions.CopyWritableCloneTo(Default, this);
         }
 
         public static bool TryLiquidToScriban(string liquidBuiltin, out string? target, out string? member)
@@ -97,7 +97,7 @@ namespace Scriban.Functions
         /// <summary>
         /// Use an internal object to create all default builtins just once to avoid allocations of delegates/IScriptCustomFunction
         /// </summary>
-        private class DefaultBuiltins : ScriptObject
+        private sealed class DefaultBuiltins : ScriptObject
         {
             [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Importing static members from the known LiquidBuiltinsFunctions type.")]
             public DefaultBuiltins() : base(50, false)
@@ -106,7 +106,6 @@ namespace Scriban.Functions
                 var math = BuiltinFunctions.Default["math"] as ScriptObject ?? throw new InvalidOperationException("Missing builtin `math` object.");
                 var str = BuiltinFunctions.Default["string"] as ScriptObject ?? throw new InvalidOperationException("Missing builtin `string` object.");
                 var array = BuiltinFunctions.Default["array"] as ScriptObject ?? throw new InvalidOperationException("Missing builtin `array` object.");
-                var date = BuiltinFunctions.Default[DateTimeFunctions.DateVariable.Name] as ScriptObject ?? throw new InvalidOperationException("Missing builtin `date` object.");
                 var html = BuiltinFunctions.Default["html"] as ScriptObject ?? throw new InvalidOperationException("Missing builtin `html` object.");
                 var objs = BuiltinFunctions.Default["object"] as ScriptObject ?? throw new InvalidOperationException("Missing builtin `object` object.");
 
@@ -120,7 +119,7 @@ namespace Scriban.Functions
                 SetValue("compact", array["compact"], true);
                 SetValue("concat", array["concat"], true);
                 SetValue("cycle", array["cycle"], true);
-                SetValue("date", date, true);
+                // "date" is already provided as a per-context deep clone by BuiltinFunctions.Default
                 SetValue("default", objs["default"], true);
                 SetValue("divided_by", math["divided_by"], true);
                 SetValue("downcase", str["downcase"], true);
@@ -160,6 +159,7 @@ namespace Scriban.Functions
                 SetValue("contains", array["contains"], true);
 
                 this.Import(typeof(LiquidBuiltinsFunctions), ScriptMemberImportFlags.All);
+                IsReadOnly = true;
             }
         }
     }

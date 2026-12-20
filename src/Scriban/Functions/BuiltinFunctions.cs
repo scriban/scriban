@@ -1,6 +1,8 @@
 // Copyright (c) Alexandre Mutel. All rights reserved.
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
+#nullable enable
+
 using Scriban.Runtime;
 
 namespace Scriban.Functions
@@ -19,28 +21,54 @@ namespace Scriban.Functions
 
         public BuiltinFunctions() : base(12)
         {
-            ((ScriptObject)Default.Clone(true)).CopyTo(this);
+            CopyWritableCloneTo(Default, this);
+        }
+
+        internal static void CopyWritableCloneTo(ScriptObject source, ScriptObject destination)
+        {
+            var clone = (ScriptObject)source.Clone(true);
+            Unfreeze(clone);
+            clone.CopyTo(destination);
+        }
+
+        private static T Freeze<T>(T scriptObject) where T : ScriptObject
+        {
+            scriptObject.IsReadOnly = true;
+            return scriptObject;
+        }
+
+        private static void Unfreeze(ScriptObject scriptObject)
+        {
+            scriptObject.IsReadOnly = false;
+            foreach (var keyPair in scriptObject.Store)
+            {
+                if (keyPair.Value.Value is ScriptObject child && child.IsReadOnly)
+                {
+                    Unfreeze(child);
+                }
+            }
         }
 
         /// <summary>
         /// Use an internal object to create all default builtins just once to avoid allocations of delegates/IScriptCustomFunction
         /// </summary>
-        private class DefaultBuiltins : ScriptObject
+        private sealed class DefaultBuiltins : ScriptObject
         {
             public DefaultBuiltins() : base(12, false)
             {
-                SetValue("array", new ArrayFunctions(), true);
+                SetValue("array", Freeze(new ArrayFunctions()), true);
                 SetValue("empty", EmptyScriptObject.Default, true);
                 SetValue("blank", EmptyScriptObject.Default, true);
                 SetValue("include", new IncludeFunction(), true);
                 SetValue("include_join", new IncludeJoinFunction(), true);
-                SetValue(DateTimeFunctions.DateVariable.Name, new DateTimeFunctions(), true);
-                SetValue("html", new HtmlFunctions(), true);
-                SetValue("math", new MathFunctions(), true);
-                SetValue("object", new ObjectFunctions(), true);
-                SetValue("regex", new RegexFunctions(), true);
-                SetValue("string", new StringFunctions(), true);
-                SetValue("timespan", new TimeSpanFunctions(), true);
+                SetValue(DateTimeFunctions.DateVariable.Name, Freeze(new DateTimeFunctions()), true);
+                SetValue("html", Freeze(new HtmlFunctions()), true);
+                SetValue("math", Freeze(new MathFunctions()), true);
+                SetValue("object", Freeze(new ObjectFunctions()), true);
+                SetValue("regex", Freeze(new RegexFunctions()), true);
+                SetValue("string", Freeze(new StringFunctions()), true);
+                SetValue("timespan", Freeze(new TimeSpanFunctions()), true);
+                IsReadOnly = true;
             }
         }
     }

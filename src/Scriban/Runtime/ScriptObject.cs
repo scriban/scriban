@@ -11,6 +11,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Scriban.Helpers;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Scriban.Functions;
 using Scriban.Parsing;
@@ -96,6 +97,7 @@ namespace Scriban.Runtime
         /// </summary>
         public void Clear()
         {
+            this.AssertNotReadOnly();
             Store.Clear();
         }
 
@@ -111,6 +113,7 @@ namespace Scriban.Runtime
 
         void IDictionary.Remove(object key)
         {
+            this.AssertNotReadOnly();
             ((IDictionary) Store).Remove(key);
         }
 
@@ -304,11 +307,13 @@ namespace Scriban.Runtime
 
         public void SetValue(string member, object? value, bool readOnly)
         {
+            this.AssertNotReadOnly();
             Store[member] = new InternalValue(value, readOnly);
         }
 
         public void Add(string key, object? value)
         {
+            this.AssertNotReadOnly();
             Store.Add(key, new InternalValue(value, false));
         }
 
@@ -434,6 +439,7 @@ namespace Scriban.Runtime
         public virtual void CopyTo(ScriptObject dest)
         {
             if (dest is null) throw new ArgumentNullException(nameof(dest));
+            dest.AssertNotReadOnly();
             foreach (var keyPair in Store)
             {
                 dest.Store[keyPair.Key] = keyPair.Value;
@@ -443,38 +449,59 @@ namespace Scriban.Runtime
         /// <summary>
         /// Clones the content of this object.
         /// </summary>
-        /// <param name="deep">If set to <c>true</c> all <see cref="ScriptObject"/> and <see cref="ScriptArray"/> will be cloned and copied recursively</param>
+        /// <param name="deep">If set to <c>true</c> all <see cref="IScriptObject"/> members will be cloned and copied recursively while preserving object graph cycles and shared references.</param>
         public virtual IScriptObject Clone(bool deep)
         {
-            var toObject = (ScriptObject)MemberwiseClone();
-            toObject.Store = new Dictionary<string, InternalValue>(Store.Count);
-            if (deep)
+            if (!deep)
             {
+                var shallowCopy = (ScriptObject)MemberwiseClone();
+                shallowCopy.Store = new Dictionary<string, InternalValue>(Store.Count, Store.Comparer);
+                foreach (var keyPair in Store)
+                {
+                    shallowCopy.Store[keyPair.Key] = keyPair.Value;
+                }
+                return shallowCopy;
+            }
+
+            var cloned = ScriptObjectCloneContext.Current;
+            var isRoot = cloned is null;
+            if (cloned is not null && cloned.TryGetValue(this, out var existing))
+            {
+                return (IScriptObject)existing;
+            }
+
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+
+            if (isRoot)
+            {
+                cloned = ScriptObjectCloneContext.Begin();
+            }
+
+            try
+            {
+                var toObject = (ScriptObject)MemberwiseClone();
+                toObject.Store = new Dictionary<string, InternalValue>(Store.Count, Store.Comparer);
+                cloned![this] = toObject;
+
                 foreach (var keyPair in Store)
                 {
                     var value = keyPair.Value.Value;
-                    if (value is ScriptObject)
+                    if (value is IScriptObject fromObject)
                     {
-                        var fromObject = (ScriptObject) value;
-                        value = fromObject.Clone(true);
-                    }
-                    else if (value is ScriptArray)
-                    {
-                        var fromArray = (ScriptArray)value;
-                        value = fromArray.Clone(true);
+                        value = ScriptObjectCloneContext.CloneChild(fromObject, cloned);
                     }
                     toObject.Store[keyPair.Key] = new InternalValue(value, keyPair.Value.IsReadOnly);
                 }
 
+                return toObject;
             }
-            else
+            finally
             {
-                foreach (var keyPair in Store)
+                if (isRoot)
                 {
-                    toObject.Store[keyPair.Key] = keyPair.Value;
+                    ScriptObjectCloneContext.End();
                 }
             }
-            return toObject;
         }
 
         public IEnumerator<KeyValuePair<string, object?>> GetEnumerator()
@@ -582,5 +609,49 @@ namespace Scriban.Runtime
             public bool IsReadOnly { get; set; }
         }
 
+    }
+
+    internal static class ScriptObjectCloneContext
+    {
+        [ThreadStatic]
+        private static Dictionary<object, object>? _current;
+
+        internal static Dictionary<object, object>? Current => _current;
+
+        internal static Dictionary<object, object> Begin()
+        {
+            var map = new Dictionary<object, object>(ObjectReferenceEqualityComparer.Default);
+            _current = map;
+            return map;
+        }
+
+        internal static void End()
+        {
+            _current = null;
+        }
+
+        internal static IScriptObject CloneChild(IScriptObject fromObject, Dictionary<object, object> cloned)
+        {
+            if (cloned.TryGetValue(fromObject, out var existing))
+            {
+                return (IScriptObject)existing;
+            }
+
+            var clonedObject = fromObject.Clone(true);
+            if (!cloned.ContainsKey(fromObject))
+            {
+                cloned[fromObject] = clonedObject;
+            }
+            return clonedObject;
+        }
+
+        private sealed class ObjectReferenceEqualityComparer : IEqualityComparer<object>
+        {
+            internal static readonly ObjectReferenceEqualityComparer Default = new ObjectReferenceEqualityComparer();
+
+            public new bool Equals(object? x, object? y) => ReferenceEquals(x, y);
+
+            public int GetHashCode(object obj) => RuntimeHelpers.GetHashCode(obj);
+        }
     }
 }

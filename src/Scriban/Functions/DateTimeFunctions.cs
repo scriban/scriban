@@ -623,8 +623,9 @@ namespace Scriban.Functions
         private void CreateImportFunctions()
         {
             // This function is very specific, as it is calling a member function of this instance
-            // in order to retrieve the `date.format`
-            SetValue("to_string", DynamicCustomFunction.Create(new Func<TemplateContext, DateTime?, string, string?, string?>(ToStringTrampoline)), true);
+            // in order to retrieve the `date.format`. Write directly to Store so cloning a read-only
+            // DateTimeFunctions instance can still rebind `to_string` to the cloned instance.
+            Store["to_string"] = new InternalValue(DynamicCustomFunction.Create(new Func<TemplateContext, DateTime?, string, string?, string?>(ToStringTrampoline)), true);
         }
 
         private string? ToStringTrampoline(TemplateContext context, DateTime? date, string pattern, string? culture = null)
