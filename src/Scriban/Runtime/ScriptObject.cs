@@ -463,45 +463,27 @@ namespace Scriban.Runtime
                 return shallowCopy;
             }
 
-            var cloned = ScriptObjectCloneContext.Current;
-            var isRoot = cloned is null;
-            if (cloned is not null && cloned.TryGetValue(this, out var existing))
+            var cloned = ScriptObjectCloneContext.GetOrCreate(this, out var existing);
+            if (existing is not null)
             {
-                return (IScriptObject)existing;
+                return existing;
             }
 
-            RuntimeHelpers.EnsureSufficientExecutionStack();
+            var toObject = (ScriptObject)MemberwiseClone();
+            toObject.Store = new Dictionary<string, InternalValue>(Store.Count, Store.Comparer);
+            cloned[this] = toObject;
 
-            if (isRoot)
+            foreach (var keyPair in Store)
             {
-                cloned = ScriptObjectCloneContext.Begin();
-            }
-
-            try
-            {
-                var toObject = (ScriptObject)MemberwiseClone();
-                toObject.Store = new Dictionary<string, InternalValue>(Store.Count, Store.Comparer);
-                cloned![this] = toObject;
-
-                foreach (var keyPair in Store)
+                var value = keyPair.Value.Value;
+                if (value is IScriptObject fromObject)
                 {
-                    var value = keyPair.Value.Value;
-                    if (value is IScriptObject fromObject)
-                    {
-                        value = ScriptObjectCloneContext.CloneChild(fromObject, cloned);
-                    }
-                    toObject.Store[keyPair.Key] = new InternalValue(value, keyPair.Value.IsReadOnly);
+                    value = ScriptObjectCloneContext.CloneChild(fromObject, cloned);
                 }
+                toObject.Store[keyPair.Key] = new InternalValue(value, keyPair.Value.IsReadOnly);
+            }
 
-                return toObject;
-            }
-            finally
-            {
-                if (isRoot)
-                {
-                    ScriptObjectCloneContext.End();
-                }
-            }
+            return toObject;
         }
 
         public IEnumerator<KeyValuePair<string, object?>> GetEnumerator()
@@ -613,36 +595,45 @@ namespace Scriban.Runtime
 
     internal static class ScriptObjectCloneContext
     {
+        // Pass the map through the virtual Clone(bool) call only to the intended child.
+        // An independent clone started by user code (e.g. creating a context) needs its own map.
         [ThreadStatic]
-        private static Dictionary<object, object>? _current;
+        private static (IScriptObject? Source, Dictionary<IScriptObject, IScriptObject>? Map) _pending;
 
-        internal static Dictionary<object, object>? Current => _current;
-
-        internal static Dictionary<object, object> Begin()
+        internal static Dictionary<IScriptObject, IScriptObject> GetOrCreate(IScriptObject source, out IScriptObject? existing)
         {
-            var map = new Dictionary<object, object>(ObjectReferenceEqualityComparer.Default);
-            _current = map;
-            return map;
-        }
-
-        internal static void End()
-        {
-            _current = null;
-        }
-
-        internal static IScriptObject CloneChild(IScriptObject fromObject, Dictionary<object, object> cloned)
-        {
-            if (cloned.TryGetValue(fromObject, out var existing))
+            var map = _pending.Map;
+            if (map is not null && map.TryGetValue(source, out existing))
             {
-                return (IScriptObject)existing;
+                // A custom clone can call back into an ancestor directly.
+                return map;
             }
 
-            var clonedObject = fromObject.Clone(true);
-            if (!cloned.ContainsKey(fromObject))
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+            existing = null;
+            return map is not null && ReferenceEquals(source, _pending.Source)
+                ? map
+                : new Dictionary<IScriptObject, IScriptObject>(ObjectReferenceEqualityComparer.Default);
+        }
+
+        internal static IScriptObject CloneChild(IScriptObject source, Dictionary<IScriptObject, IScriptObject> map)
+        {
+            if (map.TryGetValue(source, out var existing))
             {
-                cloned[fromObject] = clonedObject;
+                return existing;
             }
-            return clonedObject;
+
+            var previous = _pending;
+            _pending = (source, map);
+            try
+            {
+                // An override can return a different object from the one registered by base.Clone.
+                return map[source] = source.Clone(true);
+            }
+            finally
+            {
+                _pending = previous;
+            }
         }
 
         private sealed class ObjectReferenceEqualityComparer : IEqualityComparer<object>

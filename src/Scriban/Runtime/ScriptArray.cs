@@ -102,6 +102,10 @@ namespace Scriban.Runtime
             }
         }
 
+        /// <summary>
+        /// Copies the array and its named members, cloning nested <see cref="IScriptObject"/> values when <paramref name="deep"/> is true.
+        /// </summary>
+        /// <exception cref="InvalidCastException">An element's clone is not assignable to <typeparamref name="T"/>.</exception>
         public virtual IScriptObject Clone(bool deep)
         {
             if (!deep)
@@ -121,51 +125,33 @@ namespace Scriban.Runtime
                 return shallowArray;
             }
 
-            var cloned = ScriptObjectCloneContext.Current;
-            var isRoot = cloned is null;
-            if (cloned is not null && cloned.TryGetValue(this, out var existing))
+            var cloned = ScriptObjectCloneContext.GetOrCreate(this, out var existing);
+            if (existing is not null)
             {
-                return (IScriptObject)existing;
+                return existing;
             }
 
-            RuntimeHelpers.EnsureSufficientExecutionStack();
+            var array = (ScriptArray<T>)MemberwiseClone();
+            array._values = new List<T>(_values.Count);
+            array._script = null;
+            cloned[this] = array;
 
-            if (isRoot)
+            foreach (var value in _values)
             {
-                cloned = ScriptObjectCloneContext.Begin();
-            }
-
-            try
-            {
-                var array = (ScriptArray<T>)MemberwiseClone();
-                array._values = new List<T>(_values.Count);
-                array._script = null;
-                cloned![this] = array;
-
-                foreach (var value in _values)
+                var fromValue = value;
+                if (value is IScriptObject fromObject)
                 {
-                    var fromValue = value;
-                    if (value is IScriptObject fromObject)
-                    {
-                        fromValue = (T)ScriptObjectCloneContext.CloneChild(fromObject, cloned);
-                    }
-                    array._values.Add(fromValue);
+                    fromValue = (T)ScriptObjectCloneContext.CloneChild(fromObject, cloned);
                 }
-
-                if (_script is not null)
-                {
-                    array._script = (ScriptObject)ScriptObjectCloneContext.CloneChild(_script, cloned);
-                }
-
-                return array;
+                array._values.Add(fromValue);
             }
-            finally
+
+            if (_script is not null)
             {
-                if (isRoot)
-                {
-                    ScriptObjectCloneContext.End();
-                }
+                array._script = (ScriptObject)ScriptObjectCloneContext.CloneChild(_script, cloned);
             }
+
+            return array;
         }
 
         public ScriptObject ScriptObject => _script ?? (_script = new ScriptObject() { IsReadOnly = IsReadOnly});

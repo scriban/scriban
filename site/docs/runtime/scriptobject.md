@@ -347,6 +347,12 @@ To make one variable read-only for templates, use the runtime equivalent of `rea
 
 To prevent changes to the whole `ScriptObject` or `ScriptArray`, set `IsReadOnly = true`. This blocks writes through collection interfaces and template index assignments, but does not freeze nested values. Host code must make the object writable again before using methods such as `SetValue`, `Clear`, or copying members into it with `CopyTo`.
 
+## Cloning objects and arrays
+
+`Clone(false)` copies the container but keeps references to its values. `Clone(true)` also clones nested `IScriptObject` values, including typed script arrays. Scriban preserves cycles and shared references between script objects and arrays. Other .NET values are not deep-cloned.
+
+Custom `IScriptObject` implementations must handle their own nested values in `Clone(true)`. In a `ScriptArray<T>`, the returned clone must be assignable to `T`.
+
 ## The builtin functions
 
 All builtin functions object of Scriban are imported easily by inheriting from a `ScriptObject`:
@@ -354,6 +360,8 @@ All builtin functions object of Scriban are imported easily by inheriting from a
 - The `BuilinsFunctions` object defined [here](https://github.com/lunet-io/scriban/blob/8b374ffde418b8b57714e3be145a66d3085f66e6/src/Scriban/Functions/BuiltinFunctions.cs) and [listed here](https://github.com/lunet-io/scriban/tree/master/src/Scriban/Functions) is directly used as the bottom level stack `ScriptObject` as explained in the [variable stack](variable-stack) page.
 - Each sub function objects (e.g `array`, `string`) are also regular `ScriptObject`. For example, the [`string` builtin functions](https://github.com/lunet-io/scriban/blob/8b374ffde418b8b57714e3be145a66d3085f66e6/src/Scriban/Functions/StringFunctions.cs)
 
-The current builtin `ScriptObject` defined for a `TemplateContext` is accessible through the `TemplateContext.BuiltinObject` property.
+By default, each `TemplateContext` or `LiquidTemplateContext` gets its own builtin objects through `TemplateContext.BuiltinObject`. Changes such as setting `date.format` persist when you reuse or reset the same context. Use a fresh context for independent renders. If you supply a custom builtin object, the context uses it directly.
+
+Builtin function wrappers can be shared across contexts. Store per-context host data in `TemplateContext.Tags`, not in a builtin function's `DynamicCustomFunction.Tag`.
 
 See section about [ScriptObject advanced usages](extending#scriptobject-advanced-usages) also for more specific usages.

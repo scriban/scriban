@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using NSubstitute;
 using NUnit.Framework;
 using Scriban.Functions;
 using Scriban.Runtime;
@@ -174,6 +175,66 @@ namespace Scriban.Tests
         }
 
         [Test]
+        public void TestContextsCreatedInsideCustomCloneAreIndependent()
+        {
+            var child = Substitute.For<IScriptObject>();
+            child.Clone(true).Returns(_ =>
+            {
+                var scriban = new TemplateContext();
+                var liquid = new LiquidTemplateContext();
+                return new ScriptArray { scriban.BuiltinObject["date"], liquid.BuiltinObject["date"] };
+            });
+            var root = new ScriptObject { ["first"] = child, ["second"] = child };
+
+            var shallow = (ScriptObject)root.Clone(false);
+            Assert.That(shallow["first"], Is.SameAs(child));
+            var deep = (ScriptObject)root.Clone(true);
+            var dates = (ScriptArray)deep["first"]!;
+            Assert.That(deep["second"], Is.SameAs(dates));
+            child.Received(1).Clone(true);
+            Assert.That(dates[0], Is.Not.SameAs(dates[1]));
+        }
+
+        [Test]
+        public void TestCustomCloneCanReferBackToAncestor()
+        {
+            var child = Substitute.For<IScriptObject>();
+            var root = new ScriptArray { child };
+            child.Clone(true).Returns(_ => new ScriptObject { ["parent"] = root.Clone(true) });
+
+            var clone = (ScriptArray)root.Clone(true);
+            var childClone = (ScriptObject)clone[0]!;
+            Assert.That(childClone["parent"], Is.SameAs(clone));
+        }
+
+        [Test]
+        public void TestCloneUsesOverrideResultForSharedReferences()
+        {
+            var child = new WrappingObject();
+            var array = new ScriptArray { child, child };
+            var clone = (ScriptArray)array.Clone(true);
+            Assert.That(clone[0], Is.InstanceOf<ScriptArray>());
+            Assert.That(clone[1], Is.SameAs(clone[0]));
+        }
+
+        private sealed class WrappingObject : ScriptObject
+        {
+            public override IScriptObject Clone(bool deep) => new ScriptArray { base.Clone(deep) };
+        }
+
+        [Test]
+        public void TestCloneFailureDoesNotLeavePartialCopies()
+        {
+            var root = new ScriptObject { ["items"] = new ScriptArray<WrappingObject> { new WrappingObject() } };
+            Assert.Throws<InvalidCastException>(() => root.Clone(true));
+
+            root["items"] = new ScriptArray { root };
+            var clone = (ScriptObject)root.Clone(true);
+            var items = (ScriptArray)clone["items"]!;
+            Assert.That(items[0], Is.SameAs(clone));
+        }
+
+        [Test]
         public void TestScriptObjectDeepCloneHandlesCyclesAndSharedReferences()
         {
             // Direct self-cycle
@@ -268,6 +329,9 @@ namespace Scriban.Tests
             clone.IsReadOnly = false;
             clone.Format = "%Y";
             Assert.That(original.Format, Is.EqualTo(DateTimeFunctions.DefaultFormat));
+            var context = new TemplateContext();
+            context.PushGlobal(new ScriptObject { ["date"] = clone, ["d"] = new DateTime(2026, 1, 5) });
+            Assert.That(Template.Parse("{{ d | date.to_string '%g' }}").Render(context), Is.EqualTo(" 2026"));
             Assert.That(clone.ToString(new DateTime(2026, 1, 5), "%g", CultureInfo.InvariantCulture), Is.EqualTo(" 2026"));
             Assert.That(original.ToString(new DateTime(2026, 1, 5), "%g", CultureInfo.InvariantCulture), Is.EqualTo(" 05 Jan 2026"));
         }
