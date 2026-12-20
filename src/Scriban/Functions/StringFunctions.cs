@@ -559,7 +559,8 @@ namespace Scriban.Functions
         /// </summary>
         /// <param name="context">The template context.</param>
         /// <param name="text">The input string</param>
-        /// <returns>The input string as a raw text</returns>
+        /// <returns>The input string as raw text, or null if the input is null.</returns>
+        /// <exception cref="ArgumentNullException">The template context is null.</exception>
         /// <remarks>
         /// Only use this function with a text that is safe to write as-is. A function or an operator that builds a new
         /// text from a raw text returns a regular value. Without a `TemplateContext.ValueEncoder`, values are not

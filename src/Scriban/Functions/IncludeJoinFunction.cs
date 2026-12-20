@@ -55,10 +55,7 @@ namespace Scriban.Functions
             var end = RenderComponent(context, resolvedCallerContext, arguments, arguments.Count > 3 ? context.ObjectToString(arguments[3]) ?? string.Empty : string.Empty);
 
             var sb = new StringBuilder();
-            if (!string.IsNullOrEmpty(start))
-            {
-                sb.Append(start);
-            }
+            Append(context, sb, start);
             for (int i = 0; i < templateNames.Length; ++i)
             {
                 var templateName = templateNames[i];
@@ -69,19 +66,15 @@ namespace Scriban.Functions
 
                 Template template = context.GetOrCreateTemplate(templatePath, resolvedCallerContext);
 
-                sb.Append(context.RenderTemplate(template, arguments, resolvedCallerContext));
+                Append(context, sb, context.RenderTemplate(template, arguments, resolvedCallerContext));
 
-                if (!string.IsNullOrEmpty(separator) && i < templateNames.Length - 1)
+                if (i < templateNames.Length - 1)
                 {
-                    sb.Append(separator);
+                    Append(context, sb, separator);
                 }
             }
 
-            if (!string.IsNullOrEmpty(end))
-            {
-                sb.Append(end);
-            }
-
+            Append(context, sb, end);
             return context.ToRawText(sb.ToString());
         }
 
@@ -108,6 +101,16 @@ namespace Scriban.Functions
                 
             }
             throw new IndexOutOfRangeException();
+        }
+
+        private static void Append(TemplateContext context, StringBuilder builder, string text)
+        {
+            // Repeated encoded separators can grow the join before it is ever written to Output.
+            if (context.ValueEncoder is not null)
+            {
+                StringFunctions.VerifyResultStringLength(context, (long)builder.Length + text.Length);
+            }
+            builder.Append(text);
         }
 
         private string RenderComponent(TemplateContext context, ScriptNode callerContext, ScriptArray arguments, string component)

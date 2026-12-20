@@ -522,7 +522,11 @@ Marks a string as raw text, so that it is written as-is instead of being encoded
 
 #### Returns
 
-The input string as a raw text
+The input string as raw text, or null if the input is null.
+
+#### Exceptions
+
+- `System.ArgumentNullException`: The template context is null.
 
 #### Examples
 

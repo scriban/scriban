@@ -197,18 +197,20 @@ A few rules follow from this distinction:
 - The encoder also applies to a value that is already escaped: with an HTML encoder,
   `{{ "{{" }} name | html.escape {{ "}}" }}` is encoded twice, and so is `escape` in a Liquid template. Remove the
   explicit call, or append `| string.raw`.
-- A plain separator or delimiter of `include_join` is always a value. Use the `tpl:` form to write markup
-  between the templates.
+- `include_join` encodes nonempty plain separators and delimiters, even those marked with `string.raw`.
+  The `tpl:` prefix selects a template instead, so only allow trusted template names. With an encoder
+  set, the join throws if the combined text exceeds a positive `LimitToString`, even before it is written.
 - The argument of `object.eval_template` is the text of a template, not a value: it is not encoded. Both
   `object.eval` and `object.eval_template` unwrap a `ScriptRawString`, so `include`, `capture` and
-  `string.raw` results can be evaluated directly.
+  `string.raw` results can be evaluated directly. Only evaluate trusted code: encoding values does not
+  prevent them from containing template expressions.
 - While a `ValueEncoder` is set, `capture`, `include`, `include_join` and `object.eval_template` give a
   `ScriptRawString`. It is a rendered text and not a string, as the result of `capture` never was:
   `object.typeof`, `.size`, indexing, iteration, `object.default` and `object.to_json` do not see a string,
-  and `.empty?`, `empty` and `blank` never find it empty. Two `ScriptRawString` values compare equal and
-  sort by their text (`array.uniq`, `array.contains` and `array.sort`), while remaining distinct from plain
-  strings in those array functions. Compare a raw text with `""` or pass it to a string function such as
-  `string.size` to inspect it, and concatenate it with `""` to get a string.
+  and `.empty?`, `empty` and `blank` never find it empty. `array.uniq` and `array.contains` compare raw
+  values by their text but distinguish them from plain strings. `array.sort` sorts raw values by ordinal
+  text and cannot mix them with plain strings. Compare a raw text with `""` or pass it to a string
+  function such as `string.size` to inspect it, and concatenate it with `""` to get a string.
 - Set `ValueEncoder` before rendering, and keep it while a text rendered with it is in use: a
   `ScriptRawString` is written as-is whatever the current encoder is. A text that was rendered while no
   encoder was set, such as a capture kept from an earlier render, is a regular value and is encoded.
@@ -221,9 +223,10 @@ A few rules follow from this distinction:
   custom function writes with `TemplateContext.Write(string)` or to `TemplateContext.Output` is not
   encoded.
 
-An encoder protects one output context. HTML-encoding makes a value safe as element content and inside a
-quoted attribute, but not inside a `<script>` or `<style>` block, an unquoted attribute, or as a whole
-URL in `href` or `src`. Validate or encode a value separately for these places.
+An encoder protects one output context. HTML-encoding is suitable for ordinary HTML text and quoted
+text attributes such as `title`. It does not make a value safe in script, CSS, event handlers, `srcdoc`,
+unquoted attributes, or as a whole URL in `href` or `src`. Validate or encode values for their specific
+context. Templates themselves must be trusted: they can write literal markup or use `string.raw`.
 
 ### Reusing a context
 

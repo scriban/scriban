@@ -723,10 +723,7 @@ namespace Scriban.Functions
             var end = await RenderComponentAsync(context, resolvedCallerContext, arguments, arguments.Count > 3 ? context.ObjectToString(arguments[3]) ?? string.Empty : string.Empty).ConfigureAwait(false);
 
             var sb = new StringBuilder();
-            if (!string.IsNullOrEmpty(start))
-            {
-                sb.Append(start);
-            }
+            Append(context, sb, start);
             for (int i = 0; i < templateNames.Length; ++i)
             {
                 var templateName = templateNames[i];
@@ -737,19 +734,15 @@ namespace Scriban.Functions
 
                 Template template = await context.GetOrCreateTemplateAsync(templatePath, resolvedCallerContext).ConfigureAwait(false);
 
-                sb.Append(await context.RenderTemplateAsync(template, arguments, resolvedCallerContext).ConfigureAwait(false));
+                Append(context, sb, await context.RenderTemplateAsync(template, arguments, resolvedCallerContext).ConfigureAwait(false));
 
-                if (!string.IsNullOrEmpty(separator) && i < templateNames.Length - 1)
+                if (i < templateNames.Length - 1)
                 {
-                    sb.Append(separator);
+                    Append(context, sb, separator);
                 }
             }
 
-            if (!string.IsNullOrEmpty(end))
-            {
-                sb.Append(end);
-            }
-
+            Append(context, sb, end);
             return context.ToRawText(sb.ToString());
         }
 

@@ -1172,11 +1172,11 @@ namespace Scriban
                 throw new ScriptRuntimeException(span, $"Exceeding recursive depth limit, near to stack overflow");
             }
 
-            _callDepth++;
-            if (RecursiveLimit != 0 && _callDepth > RecursiveLimit)
+            if (RecursiveLimit != 0 && _callDepth >= RecursiveLimit)
             {
                 throw new ScriptRuntimeException(span, $"Exceeding number of recursive depth limit `{RecursiveLimit}` for node: `{node}`"); // unit test: 305-func-error2.txt
             }
+            _callDepth++;
         }
 
         public void ExitRecursive(ScriptNode? node)

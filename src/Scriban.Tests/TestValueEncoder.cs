@@ -35,6 +35,7 @@ public class TestValueEncoder
     // A plain separator or delimiter of include_join is a value, even marked with string.raw: markup needs `tpl:`
     [TestCase("{{ include_join ['part', 'part'] '<br>' }}", "<div>&lt;b&gt;</div>&lt;br&gt;<div>&lt;b&gt;</div>")]
     [TestCase("{{ include_join ['part', 'part'] 1 name ('<p>' | string.raw) }}", "&lt;b&gt;<div>&lt;b&gt;</div>1<div>&lt;b&gt;</div>&lt;p&gt;")]
+    [TestCase("{{ include_join [] ',' '<' '>' }}", "&lt;&gt;")]
     // A value that is already escaped is encoded again
     [TestCase("{{ name | html.escape }}", "&amp;lt;b&amp;gt;")]
     // A template or a custom function can opt out
@@ -52,6 +53,8 @@ public class TestValueEncoder
     [TestCase("{{ include 'part' | string.upcase }}", "&lt;DIV&gt;&amp;LT;B&amp;GT;&lt;/DIV&gt;")]
     [TestCase("{{ (name | string.raw) + (name | string.raw) }}", "&lt;b&gt;&lt;b&gt;")]
     [TestCase("{{ (name | string.raw) + 1 }}", "&lt;b&gt;1")]
+    [TestCase("{{ '2' * (name | string.raw) }}", "&lt;b&gt;&lt;b&gt;")]
+    [TestCase("{{ ('2' | string.raw) * name }}", "&lt;b&gt;&lt;b&gt;")]
     [TestCase("{{ (name | string.raw) == (name | string.raw) }}|{{ (name | string.raw) == name }}", "true|true")]
     // object.eval and object.eval_template unwrap ScriptRawString
     [TestCase("{{ include 'tpl' | object.eval_template }}", "&lt;b&gt;")]
@@ -73,6 +76,7 @@ public class TestValueEncoder
     [TestCase("{{ capture x }}<p>{{ '<em>{{ name }}</em>' | object.eval_template }}</p>{{ end }}{{ x }}", "<p><em>&lt;b&gt;</em></p>")]
     // ScriptRawString exposes no members
     [TestCase("{{ x = include 'part' }}{{ x | object.keys | array.size }}", "0")]
+    [TestCase("{{ name | string.raw | object.to_json }}", "{}")]
     public async Task ValueEncoderShouldEncodeValuesOnly(string text, string expected)
     {
         var template = Template.Parse(text);
@@ -166,6 +170,23 @@ public class TestValueEncoder
         TextAssert.AreEqual("ab", await template.RenderAsync(CreateContext(_ => null)));
     }
 
+    [TestCase("{{ s = 'object.eval s' | string.raw; object.eval s }}")]
+    [TestCase("{{ s = '{{ object.eval_template s }}' | string.raw; object.eval_template s }}")]
+    public void RecursiveRawEvaluationShouldNotConsumeDepthAfterReset(string text)
+    {
+        var context = CreateContext(WebUtility.HtmlEncode);
+        context.RecursiveLimit = 2;
+        var template = Template.Parse(text);
+        Assert.That(template.HasErrors, Is.False, template.Messages.ToString());
+
+        var error = Assert.Throws<ScriptRuntimeException>(() => template.Render(context));
+        Assert.That(error?.Message, Does.Contain("recursive depth limit"));
+
+        context.Reset();
+        // One function call and one evaluation should still fit.
+        TextAssert.AreEqual("1", Template.Parse("{{ '1' | object.eval }}").Render(context));
+    }
+
     [Test]
     public void ValueEncoderShouldBePreservedAcrossReset()
     {
@@ -227,6 +248,23 @@ public class TestValueEncoder
         };
         throwAsync.PushGlobal(new ScriptObject { ["name"] = "a" });
         Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(throwAsync));
+    }
+
+    [TestCase("{{ x = include_join ['empty', 'empty', 'empty'] '<>' }}")]
+    [TestCase("{{ x = include_join ['empty'] '' '<>' '<>' }}")]
+    public void IncludeJoinShouldBoundEncodedTextBeforeWriting(string text)
+    {
+        var template = Template.Parse(text);
+        Assert.That(template.HasErrors, Is.False, template.Messages.ToString());
+
+        // Each encoded component fits, but the join exceeds the limit even when only assigned.
+        var context = CreateContext(WebUtility.HtmlEncode);
+        context.LimitToString = 12;
+        context.OutputLimit = 0;
+        var sync = Assert.Throws<ScriptRuntimeException>(() => template.Render(context));
+        Assert.That(sync?.Message, Does.Contain("LimitToString"));
+        var asyncError = Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync(context));
+        Assert.That(asyncError?.Message, Does.Contain("LimitToString"));
     }
 
     [Test]
