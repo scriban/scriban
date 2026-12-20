@@ -1207,6 +1207,8 @@ namespace Scriban.Functions
 
                     if (index == text.Length)
                     {
+                        // The original may contain more whitespace than the normalized prefix.
+                        if (context is not null) VerifyResultStringLength(context, text.Length);
                         return text;
                     }
 

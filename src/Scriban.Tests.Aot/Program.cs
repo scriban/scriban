@@ -69,5 +69,12 @@ if (encodedTemplate != "<p>&lt;b&gt;</p><i>&lt;b&gt;</i><em>ok</em>")
     throw new InvalidOperationException($"ValueEncoder AOT test failed: {encodedTemplate}");
 }
 
+// 8. The guarded truncatewords overload is bound by both template languages.
+if (Template.Parse("{{ 'one two' | string.truncatewords 1 }}").Render(new TemplateContext()) != "one..." ||
+    Template.ParseLiquid("{{ 'one two' | truncatewords: 1 }}").Render(new LiquidTemplateContext()) != "one...")
+{
+    throw new InvalidOperationException("Guarded truncatewords builtin failed.");
+}
+
 Console.WriteLine("AOT test passed!");
 return 0;

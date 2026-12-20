@@ -57,6 +57,7 @@ namespace Scriban
         private int _callDepth;
         private bool _isFunctionCallDisabled;
         private int _loopDepth;
+        internal int RangeEnumerationDepth;
         private long _loopStep;
         private int _getOrSetValueLevel;
         private FastStack<VariableContext> _availableGlobalContexts;
@@ -344,8 +345,8 @@ namespace Scriban
         public int? LoopLimitQueryable { get; set; }
 
         /// <summary>
-        /// A function recursive limit count used at runtime to limit the number of recursive calls. Default is 100
-        /// Set to 0 to disable checking recursive call limit.
+        /// Limits recursive calls and the depth of lazy range pipelines. Default is 100.
+        /// Set to 0 to disable these depth limits. Stack availability is still checked.
         /// </summary>
         public int RecursiveLimit { get; set; }
 

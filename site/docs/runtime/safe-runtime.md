@@ -144,6 +144,11 @@ They throw if the combined length exceeds it, even when the result is only assig
 Non-string operands still go through `ObjectToString` first, and any truncation ellipsis counts
 toward the combined length. Rendering the result is a separate conversion subject to `OnStringLimit`.
 
+For `regex.matches` and `regex.split`, `LimitToString` applies to the sum of all returned string
+lengths, including captured groups. Each match and each additional group slot counts toward
+`LoopLimit`, even if an optional group did not participate. For `string.truncatewords`, the
+length includes the ellipsis when truncated, or the original whitespace when returned unchanged.
+
 Object and array formatting share the remaining conversion budget with their nested values
 and stop reading members once that budget is exhausted. JSON serialization checks the encoded
 output incrementally and throws rather than returning truncated, invalid JSON. JSON escape
@@ -240,6 +245,9 @@ It clears builtin-owned render state, including `array.cycle` group positions an
 `math.random` generator, so later renders do not inherit it and cycle group strings are not
 retained across resets. The public `Tags` dictionary is host-owned and remains unchanged;
 clear any per-request host entries yourself.
+
+Lazy ranges track active enumeration depth separately for each context. A range constructed
+without a context uses a default depth limit of 100.
 
 The context-aware C# overloads of `StringFunctions.Literal` / `Base64Encode` / `Truncatewords` and
 `HtmlFunctions.Escape` / `NewlineToBr` / `UrlEncode` / `UrlEscape` apply `LimitToString`.

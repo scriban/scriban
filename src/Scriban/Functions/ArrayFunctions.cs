@@ -361,8 +361,8 @@ namespace Scriban.Functions
                 return null;
             }
 
-            var realList = list as IList;
-            if (realList is not null)
+            // ScriptRange.Count enumerates the entire lazy source.
+            if (list is IList realList && list is not ScriptRange)
             {
                 return realList.Count > 0 ? realList[0] : null;
             }

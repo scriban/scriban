@@ -28,7 +28,7 @@ namespace Scriban.Runtime
         internal const int DefaultMaxDepth = 100;
 
         [ThreadStatic]
-        private static int _activeEnumerationDepth;
+        private static int _contextlessEnumerationDepth;
 
         private IEnumerable _values;
         private readonly TemplateContext? _context;
@@ -102,7 +102,7 @@ namespace Scriban.Runtime
             }
         }
 
-        private static void EnterEnumeration(TemplateContext? context, SourceSpan span)
+        private static ref int EnterEnumeration(TemplateContext? context, SourceSpan span)
         {
             try
             {
@@ -113,18 +113,11 @@ namespace Scriban.Runtime
                 throw new ScriptRuntimeException(span, "Exceeding range enumeration depth limit, near to stack overflow.");
             }
 
-            _activeEnumerationDepth++;
-            var maxDepth = GetMaxDepth(context);
-            if (maxDepth > 0 && _activeEnumerationDepth > maxDepth)
-            {
-                _activeEnumerationDepth--;
-                throw new ScriptRuntimeException(span, $"Exceeding maximum range depth limit `{maxDepth}`.");
-            }
-        }
-
-        private static void ExitEnumeration()
-        {
-            _activeEnumerationDepth--;
+            // Nested pipelines can enumerate a range owned by a different context.
+            ref var depth = ref (context is null ? ref _contextlessEnumerationDepth : ref context.RangeEnumerationDepth);
+            ValidateDepth(context, span, depth + 1);
+            depth++;
+            return ref depth;
         }
 
         public IEnumerable Values => _values;
@@ -141,14 +134,14 @@ namespace Scriban.Runtime
 
         private GuardedEnumerator CreateGuardedEnumerator()
         {
-            EnterEnumeration(_context, _span);
+            ref var depth = ref EnterEnumeration(_context, _span);
             try
             {
                 return new GuardedEnumerator(_values.GetEnumerator(), _context, _span);
             }
             finally
             {
-                ExitEnumeration();
+                depth--;
             }
         }
 
@@ -170,14 +163,14 @@ namespace Scriban.Runtime
 
             public bool MoveNext()
             {
-                EnterEnumeration(_context, _span);
+                ref var depth = ref EnterEnumeration(_context, _span);
                 try
                 {
                     return _inner.MoveNext();
                 }
                 finally
                 {
-                    ExitEnumeration();
+                    depth--;
                 }
             }
 
@@ -975,9 +968,16 @@ namespace Scriban.Runtime
             return values is IQueryable ? TemplateContext.LoopType.Queryable : TemplateContext.LoopType.Default;
         }
 
-        private IList EnsureMutableList()
+        private IList EnsureMutableList(bool resize = true)
         {
-            if (_values is IList list && !list.IsFixedSize && list is not ScriptRange)
+            // Preserve write-through semantics without recursively invoking IList on wrappers.
+            var owner = this;
+            while (owner._values is ScriptRange inner)
+            {
+                owner = inner;
+            }
+
+            if (owner._values is IList list && (!resize || !list.IsFixedSize))
             {
                 return list;
             }
@@ -991,8 +991,8 @@ namespace Scriban.Runtime
                 }
             }
 
-            _values = materialized;
-            _depth = 1;
+            owner._values = materialized;
+            owner._depth = 1;
             return materialized;
         }
 
@@ -1023,7 +1023,7 @@ namespace Scriban.Runtime
             using var enumerator = GetEnumerator();
             while (enumerator.MoveNext())
             {
-                if (enumerator.Current == item) return true;
+                if (Equals(enumerator.Current, item)) return true;
             }
             return false;
         }
@@ -1094,7 +1094,7 @@ namespace Scriban.Runtime
             using var enumerator = GetEnumerator();
             while (enumerator.MoveNext())
             {
-                if (enumerator.Current == item) return index;
+                if (Equals(enumerator.Current, item)) return index;
                 index++;
             }
 
@@ -1136,7 +1136,7 @@ namespace Scriban.Runtime
 
             set
             {
-                EnsureMutableList()[index] = value;
+                EnsureMutableList(resize: false)[index] = value;
             }
         }
     }

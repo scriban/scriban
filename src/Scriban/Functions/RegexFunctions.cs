@@ -143,6 +143,7 @@ namespace Scriban.Functions
             if (context is null) throw new ArgumentNullException(nameof(context));
 
             var regex = new Regex(pattern, GetOptions(options), context.RegexTimeOut);
+            context.CheckAbort();
             var match = regex.Match(text);
             var allMatches = new ScriptArray();
 
@@ -207,6 +208,7 @@ namespace Scriban.Functions
             if (pattern is null) throw new ArgumentNullException(nameof(pattern));
             if (replace is null) throw new ArgumentNullException(nameof(replace));
 
+            context.CheckAbort();
             var regexOptions = GetOptions(options);
             if (context.LimitToString <= 0)
             {
@@ -214,17 +216,15 @@ namespace Scriban.Functions
             }
 
             var regex = new Regex(pattern, regexOptions, context.RegexTimeOut);
-            var groupNumbers = regex.GetGroupNumbers();
-            var hasContiguousGroups = groupNumbers.Length > 0 && groupNumbers[groupNumbers.Length - 1] == groupNumbers.Length - 1;
-            var lastGroupNumber = 0;
-            for (var i = 0; i < groupNumbers.Length; i++)
-            {
-                if (groupNumbers[i] > lastGroupNumber)
-                {
-                    lastGroupNumber = groupNumbers[i];
-                }
-            }
             var hasSubstitutions = replace.IndexOf('$') >= 0;
+            if (hasSubstitutions && replace.Length >= 11)
+            {
+                ValidateCaptureNumbers(regex, replace);
+            }
+
+            var groupNumbers = hasSubstitutions ? regex.GetGroupNumbers() : Array.Empty<int>();
+            var lastGroupNumber = hasSubstitutions ? groupNumbers[groupNumbers.Length - 1] : 0;
+            var hasContiguousGroups = lastGroupNumber == groupNumbers.Length - 1;
 
             // Track the length of the output produced so far (including substitutions like `$0`)
             // and verify LimitToString before match.Result(replace) allocates the replacement string.
@@ -254,6 +254,24 @@ namespace Scriban.Functions
             StringFunctions.VerifyResultStringLength(context, outputLength);
             StringFunctions.VerifyResultStringLength(context, result.Length);
             return result;
+        }
+
+        private static void ValidateCaptureNumbers(Regex regex, string replace)
+        {
+            // Int32 overflow requires at least ten consecutive digits. Avoid building the
+            // runtime's replacement table for large repetitions of short substitutions.
+            var digits = 0;
+            foreach (var ch in replace)
+            {
+                digits = ch is >= '0' and <= '9' ? digits + 1 : 0;
+                if (digits == 10)
+                {
+                    // Let .NET parse escapes and report the exact error before matching,
+                    // even on no match. A zero count parses without expanding anything.
+                    regex.Replace(string.Empty, replace, count: 0);
+                    return;
+                }
+            }
         }
 
         private static long VerifyExpandedReplacementLength(
@@ -355,6 +373,12 @@ namespace Scriban.Functions
                                 {
                                     currentLength += closeIndex + 1 - i;
                                 }
+                            }
+                            else if (replace[i + 2] is >= '0' and <= '9')
+                            {
+                                // A numeric reference must end at '}'. GroupNumberFromName also
+                                // accepts trailing NULs, but the replacement parser does not.
+                                currentLength += closeIndex + 1 - i;
                             }
                             else
                             {
@@ -467,6 +491,7 @@ namespace Scriban.Functions
             if (pattern is null) throw new ArgumentNullException(nameof(pattern));
 
             var regex = new Regex(pattern, GetOptions(options), context.RegexTimeOut);
+            context.CheckAbort();
             var match = regex.Match(text);
             var result = new ScriptArray();
 
@@ -498,18 +523,9 @@ namespace Scriban.Functions
                 for (var i = 1; i < groupCount; i++)
                 {
                     context.StepLoop(span);
-                    var groupNumber = groupNumbers[i];
-                    if (groupNumber == i)
-                    {
-                        var group = match.Groups[i];
-                        if (group.Success)
-                        {
-                            totalLength += group.Length;
-                            StringFunctions.VerifyResultStringLength(context, totalLength);
-                            result.Add(group.Value);
-                        }
-                    }
-                    else if (match.Groups[groupNumber].Success)
+                    // Regex.Split tests participation by slot but reads the value by number.
+                    // These differ when the pattern uses sparse explicit group numbers.
+                    if (match.Groups[groupNumbers[i]].Success)
                     {
                         var group = match.Groups[i];
                         totalLength += group.Length;

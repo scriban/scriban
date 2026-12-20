@@ -353,6 +353,9 @@ public class TestResourceGuards
     [TestCase("ab", "(a)(b)", "$12|${12}|$00|$0001", "$12|${12}|ab|a")]
     [TestCase("abc", "b", "$$$$", "a$$c")]
     [TestCase("abc", "b", "$", "a$c")]
+    [TestCase("abcdef", "(.+)", "${1\0}", "${1\0}")]
+    [TestCase("ab", "", "[$&]", "[]a[]b[]")]
+    [TestCase("ab", "(a)(b)?", "$$2147483648", "$2147483648")]
     public void RegexReplaceSubstitutionLimitsAndParity(string text, string pattern, string replace, string expected)
     {
         var dotNetResult = Regex.Replace(text, pattern, replace);
@@ -386,6 +389,29 @@ public class TestResourceGuards
         Assert.Throws<ArgumentNullException>(() => RegexFunctions.Replace(context, null!, "a", "b"));
         Assert.Throws<ArgumentNullException>(() => RegexFunctions.Replace(context, "a", null!, "b"));
         Assert.Throws<ArgumentNullException>(() => RegexFunctions.Replace(context, "a", "a", null!));
+    }
+
+    [TestCase("z", "$2147483648")]
+    [TestCase("z", "${2147483648}")]
+    [TestCase("b", "${2147483648x")]
+    [TestCase("b", "long literal $2147483648")]
+    public void RegexReplaceValidatesReplacementBeforeMatching(string pattern, string replacement)
+    {
+        var expected = Assert.Throws<RegexParseException>(() => Regex.Replace("abc", pattern, replacement));
+        var context = new TemplateContext { LimitToString = 1 };
+        var actual = Assert.Throws<RegexParseException>(() => RegexFunctions.Replace(context, "abc", pattern, replacement));
+        Assert.AreEqual(expected!.Error, actual!.Error);
+        Assert.AreEqual(expected.Offset, actual.Offset);
+    }
+
+    [TestCase(0)]
+    [TestCase(10)]
+    public void RegexOperationsObserveCancellationEvenWithoutMatches(int limit)
+    {
+        var context = new TemplateContext { LimitToString = limit, CancellationToken = new CancellationToken(true) };
+        Assert.Throws<ScriptAbortException>(() => RegexFunctions.Matches(context, "abc", "z"));
+        Assert.Throws<ScriptAbortException>(() => RegexFunctions.Replace(context, "abc", "z", "x"));
+        Assert.Throws<ScriptAbortException>(() => RegexFunctions.Split(context, "abc", "z"));
     }
 
     [Test]
@@ -462,7 +488,8 @@ public class TestResourceGuards
     [TestCase("xay", "(?<a>a)|(?<b>b)", null)]
     [TestCase("aBbA", "b", "i")]
     [TestCase("a\nb", "^", "m")]
-    public void RegexSplitMatchesDotNetRegexSplitOnEdgeCases(string text, string pattern, string? options)
+    [TestCase("xby", "(?<2>a)?(?<5>b)", null)]
+    public void RegexSplitAndMatchesAgreeWithDotNet(string text, string pattern, string? options)
     {
         var regexOptions = RegexOptions.None;
         if (options is not null)
@@ -477,6 +504,14 @@ public class TestResourceGuards
         var context = new TemplateContext { LimitToString = 0, LoopLimit = 0 };
         var actual = RegexFunctions.Split(context, text, pattern, options);
         CollectionAssert.AreEqual(expected, actual);
+
+        var matches = Regex.Matches(text, pattern, regexOptions);
+        var actualMatches = RegexFunctions.Matches(context, text, pattern, options);
+        Assert.AreEqual(matches.Count, actualMatches.Count);
+        for (var i = 0; i < matches.Count; i++)
+        {
+            CollectionAssert.AreEqual(matches[i].Groups.Cast<Group>().Select(group => group.Value), (ScriptArray)actualMatches[i]!);
+        }
     }
 
     [Test]
@@ -512,6 +547,66 @@ public class TestResourceGuards
         // Cancellation
         var cancelledContext = new TemplateContext { CancellationToken = new CancellationToken(true) };
         Assert.Throws<ScriptAbortException>(() => RegexFunctions.Split(cancelledContext, "a,b", ","));
+    }
+
+    [Test]
+    public void ScriptRangeWrappedListPreservesLookupAndMutation()
+    {
+        var values = new List<int> { 42 };
+        var range = new ScriptRange(new ScriptRange(values));
+        Assert.IsTrue(range.Contains(42));
+        Assert.AreEqual(0, range.IndexOf(42));
+        range[0] = 7;
+        range.Add(8);
+        CollectionAssert.AreEqual(new[] { 7, 8 }, values);
+        var copy = new int[2];
+        ((ICollection)range).CopyTo(copy, 0);
+        CollectionAssert.AreEqual(values, copy);
+    }
+
+    [Test]
+    public void ScriptRangeCanSetElementOfFixedSizeList()
+    {
+        var values = new[] { 42 };
+        var range = new ScriptRange(values);
+        range[0] = 7;
+        Assert.AreEqual(7, values[0]);
+    }
+
+    [Test]
+    public void ScriptRangeEnumerationUsesEachContextsOwnDepth()
+    {
+        var sourceContext = new TemplateContext { RecursiveLimit = 1 };
+        var outerContext = new TemplateContext { RecursiveLimit = 2 };
+        var source = new ScriptRange(new[] { 42 }, sourceContext, default, 1);
+        var outer = ScriptRange.Offset(outerContext, default, source, 0)!;
+        Assert.AreEqual(42, ArrayFunctions.First(outer));
+        Assert.AreEqual(42, ArrayFunctions.First(source));
+    }
+
+    [Test]
+    public void ScriptRangeFirstStopsEarlyAndRestoresDepthAfterFailure()
+    {
+        var disposed = 0;
+        IEnumerable Values()
+        {
+            try
+            {
+                yield return 42;
+                throw new InvalidOperationException("Read past first value.");
+            }
+            finally
+            {
+                disposed++;
+            }
+        }
+
+        var context = new TemplateContext { RecursiveLimit = 1 };
+        var range = new ScriptRange(Values(), context, default, 1);
+        Assert.Throws<InvalidOperationException>(() => _ = range.Count);
+        Assert.AreEqual(42, ArrayFunctions.First(range));
+        Assert.AreEqual(2, disposed);
+        Assert.AreEqual(42, range[0]);
     }
 
     [Test]
@@ -702,6 +797,17 @@ public class TestResourceGuards
         {
             Assert.AreEqual(StringFunctions.Truncatewords(text, 2, "--"), StringFunctions.Truncatewords(unlimited, text, 2, "--"));
         }
+    }
+
+    [TestCase("    ")]
+    [TestCase(" a  ")]
+    [TestCase("a  b")]
+    public void TruncatewordsCountsOriginalWhitespaceWhenReturningInput(string text)
+    {
+        var context = new TemplateContext { LimitToString = text.Length };
+        Assert.AreSame(text, StringFunctions.Truncatewords(context, text, 2));
+        context.LimitToString--;
+        Assert.Throws<InvalidOperationException>(() => StringFunctions.Truncatewords(context, text, 2));
     }
 
     [Test]
