@@ -50,6 +50,9 @@ slice1:{{ "test" | string.slice1 1 }}
 truncate: {{ "This is a long test with several chars in it but going to be truncated" | string.truncate 15 }}
 {{ "This is a long test with several chars in it but going to be truncated" | string.truncate 20 " and blabla..." }}
 {{ null | string.truncate 15 }}
+{{ "A🧪BCD" | string.truncate 5 }}
+{{ "A🧪BCD" | string.truncate 4 "…" }}
+[{{ "𠀀abc" | string.truncate 1 "" }}]
 {{ "This is a test truncated at 5" | string.truncatewords 5 }}
 {{ "This is a test truncated at 5" | string.truncatewords 5 " (...)" }}
 {{ "This is a test truncated at 5" | string.truncatewords 5 "" }}
