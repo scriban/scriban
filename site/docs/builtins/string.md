@@ -1083,7 +1083,8 @@ string.truncate <text> <length> <ellipsis>?
 #### Description
 
 Truncates a string down to the number of characters passed as the first parameter.
-An ellipsis (...) is appended to the truncated string and is included in the character count
+An ellipsis (...) is appended to the truncated string and is included in the character count.
+The length is measured in UTF-16 code units. If the cut would split a surrogate pair, both units are omitted.
 
 #### Arguments
 

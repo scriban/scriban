@@ -1147,7 +1147,8 @@ namespace Scriban.Functions
 
         /// <summary>
         /// Truncates a string down to the number of characters passed as the first parameter.
-        /// An ellipsis (...) is appended to the truncated string and is included in the character count
+        /// An ellipsis (...) is appended to the truncated string and is included in the character count.
+        /// The length is measured in UTF-16 code units. If the cut would split a surrogate pair, both units are omitted.
         /// </summary>
         /// <param name="text">The input string</param>
         /// <param name="length">The maximum length of the output string, including the length of the `ellipsis`</param>
@@ -1176,7 +1177,12 @@ namespace Scriban.Functions
                 {
                     if (lMinusTruncate > 0)
                     {
-                        builder.Append(text, 0, (int)lMinusTruncate);
+                        var prefixLength = (int)lMinusTruncate;
+                        if (char.IsSurrogatePair(text, prefixLength - 1))
+                        {
+                            prefixLength--;
+                        }
+                        builder.Append(text, 0, prefixLength);
                     }
                     builder.Append(ellipsis);
                     return builder.ToString();
