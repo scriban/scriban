@@ -11,6 +11,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -665,7 +666,12 @@ namespace Scriban.Functions
                         StringFunctions.VerifyResultStringLength(context, text.Length);
                     }
 
-                    if (
+                    // System.Text.Json has no BigInteger converter and writes its public properties instead.
+                    if (value is BigInteger bigInteger)
+                    {
+                        writer.WriteRawValue(bigInteger.ToString(CultureInfo.InvariantCulture));
+                    }
+                    else if (
                         value is null ||
                         value is string ||
                         value is bool ||
