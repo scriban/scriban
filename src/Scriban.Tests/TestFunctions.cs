@@ -659,6 +659,15 @@ namespace Scriban.Tests
 
         public class Math
         {
+            [TestCase("{{ 10000000000 | math.divided_by 2 }}", "5000000000")]
+            [TestCase("{{ -10000000000 | math.divided_by 3 }}", "-3333333334")]
+            [TestCase("{{ 10000000000 | math.times 10000000000 | math.divided_by 1 }}", "1E+20")]
+            [TestCase("{{ 5 | math.divided_by 0 }}", "Infinity")]
+            public void TestDividedByResultOutOfIntRange(string script, string expected)
+            {
+                TestParser.AssertTemplate(expected, script);
+            }
+
             [Test]
             public void TestMathUuid()
             {

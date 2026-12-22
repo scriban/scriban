@@ -115,6 +115,7 @@ namespace Scriban.Functions
         /// <summary>
         /// Divides the specified value by another value. If the divisor is an integer, the result will
         /// be floor to and converted back to an integer.
+        /// A result outside the 64-bit integer range, such as a division by zero, stays a floating-point number.
         /// </summary>
         /// <param name="context">The template context</param>
         /// <param name="span">The source span</param>
@@ -136,15 +137,17 @@ namespace Scriban.Functions
             var result = ScriptBinaryExpression.Evaluate(context, span, ScriptBinaryOperator.Divide, value, divisor);
 
             // If the divisor is an integer, return a an integer
-            if (divisor is int)
+            if (divisor is int && result is double quotient)
             {
-                if (result is double)
+                var floor = Math.Floor(quotient);
+                if (floor >= int.MinValue && floor <= int.MaxValue)
                 {
-                    return (int) Math.Floor((double) result);
+                    return (int) floor;
                 }
-                if (result is float)
+                // long.MaxValue rounds up to 2^63 as a double, which does not fit in a long
+                if (floor >= long.MinValue && floor < long.MaxValue)
                 {
-                    return (int) Math.Floor((float) result);
+                    return (long) floor;
                 }
             }
             return result;

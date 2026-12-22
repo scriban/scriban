@@ -92,6 +92,7 @@ math.divided_by <value> <divisor>
 
 Divides the specified value by another value. If the divisor is an integer, the result will
 be floor to and converted back to an integer.
+A result outside the 64-bit integer range, such as a division by zero, stays a floating-point number.
 
 #### Arguments
 
