@@ -5,6 +5,7 @@
 using Newtonsoft.Json.Linq;
 using System;
 using System.Globalization;
+using System.Numerics;
 using System.Text.Json;
 
 namespace Scriban.Tests.TestJsonSupport;
@@ -23,7 +24,9 @@ public class TestTypeSerialization {
         [(float) 99.99f, "99.99"],
         [(Enum) StringSplitOptions.RemoveEmptyEntries, "1"],
         [(Guid) Guid.Parse("82865716-6e99-4ba9-9a12-3e8b2e3cd891"), "\"82865716-6e99-4ba9-9a12-3e8b2e3cd891\""],
-        [(Uri) new Uri("/relative/url/?with=query", UriKind.Relative), "\"/relative/url/?with=query\""]
+        [(Uri) new Uri("/relative/url/?with=query", UriKind.Relative), "\"/relative/url/?with=query\""],
+        [(BigInteger) BigInteger.Parse("99999999999999999999"), "99999999999999999999"],
+        [(BigInteger) BigInteger.Parse("-99999999999999999999"), "-99999999999999999999"]
     ];
 
     [TestCaseSource(nameof(TestValues))]
