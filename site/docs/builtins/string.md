@@ -581,6 +581,7 @@ string.remove_first <text> <remove>
 #### Description
 
 Removes the first occurrence of a substring from a string.
+The comparison is ordinal: case-sensitive and independent of the current culture.
 
 #### Arguments
 
@@ -611,6 +612,7 @@ string.remove_last <text> <remove>
 #### Description
 
 Removes the last occurrence of a substring from a string.
+The comparison is ordinal: case-sensitive and independent of the current culture.
 
 #### Arguments
 
@@ -672,6 +674,7 @@ string.replace_first <text> <match> <replace> <fromEnd: False>?
 #### Description
 
 Replaces the first occurrence of a string with a substring.
+The comparison is ordinal: case-sensitive and independent of the current culture.
 
 #### Arguments
 
