@@ -1,0 +1,10 @@
+{{ "Liquid" | slice: -3 }}
+{{ "Liquid" | slice: -3, 2 }}
+{{ "Liquid" | slice:-3,2 }}
+{{ 10 | times: -2 }}
+{{ 10 | divided_by: -2 | plus: -1 }}
+{{ "a" | append: -1.5 }}
+{{ "1,2" | replace: 1, -1 }}
+{% assign x = 10 | times: -2 %}{{ x }}
+{{ 10 | times: 5 - 1 }}
+{{ 5 | plus:(1) - 1 }}
