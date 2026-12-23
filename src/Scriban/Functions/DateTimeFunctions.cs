@@ -617,6 +617,11 @@ namespace Scriban.Functions
                 case 1:
                     var text = context.ObjectToString(arguments[0]);
                     return text is null ? null : ParseDateTime(context, text);
+                case 2 when context.IsLiquid:
+                    // The liquid `date` filter takes the output format.
+                    // A DateTime is used as is: converting it to a string with `date.format` would lose its time.
+                    var date = arguments[0] as DateTime? ?? ParseDateTime(context, context.ObjectToString(arguments[0]));
+                    return ToString(context, date, context.ObjectToString(arguments[1]) ?? Format, context.CurrentCulture);
                 default:
                     throw new ScriptRuntimeException(callerSpan, $"Invalid number of parameters `{arguments.Count}` for `date` object/function.");
             }

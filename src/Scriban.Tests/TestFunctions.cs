@@ -713,6 +713,37 @@ namespace Scriban.Tests
             {
                 TestParser.AssertTemplate("2026-01-01 22:30", @"{{ ((date.parse ""2026-01-02 00:00"") - (timespan.from_minutes 90)) | date.to_string ""%Y-%m-%d %H:%M"" }}");
             }
+
+            [TestCase("{{ 'March 14, 2016' | date: '%b %d, %y' }}", "Mar 14, 16")]
+            [TestCase("{{ d | date: '%Y-%m-%d %H:%M' }}", "2016-03-14 21:22")]
+            [TestCase("{% assign day = d | date: '%A' %}{{ day | upcase }}", "MONDAY")]
+            [TestCase("[{{ missing | date: '%Y' }}]", "[]")]
+            [TestCase("{{ d | date: missing }}", "14 Mar 2016")]
+            public void TestLiquidDateWithFormat(string input, string expected)
+            {
+                var template = Template.ParseLiquid(input);
+                var model = new { d = new DateTime(2016, 3, 14, 21, 22, 23) };
+
+                Assert.AreEqual(expected, template.Render(model));
+                Assert.AreEqual(expected, template.RenderAsync(model).Result);
+            }
+
+            [Test]
+            public void TestLiquidDateWithoutFormatReturnsDate()
+            {
+                Assert.AreEqual("14 Mar 2016", Template.ParseLiquid("{{ 'March 14, 2016' | date }}").Render());
+                Assert.AreEqual("%d %b %Y", Template.ParseLiquid("{{ date.format }}").Render());
+            }
+
+            [Test]
+            public void TestDateRejectsTooManyArguments()
+            {
+                var liquid = Template.ParseLiquid("{{ 'March 14, 2016' | date: '%Y', 'fr-FR' }}");
+                StringAssert.Contains("Invalid number of parameters `3`", Assert.Throws<ScriptRuntimeException>(() => liquid.Render())!.Message);
+
+                var scriban = Template.Parse("{{ 'March 14, 2016' | date '%Y' }}");
+                StringAssert.Contains("Invalid number of parameters `2`", Assert.Throws<ScriptRuntimeException>(() => scriban.Render())!.Message);
+            }
         }
     }
 }
