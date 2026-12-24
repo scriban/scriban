@@ -556,7 +556,38 @@ namespace Scriban.Tests
                     false,                              // fromEnd
                     "Hello, world. Goodbye, world.",    // expected
                 },
+                // Case-sensitive from start
+                new object [] {
+                    "World, world, world.",             // source
+                    "world",                            // match
+                    "buddy",                            // replace
+                    false,                              // fromEnd
+                    "World, buddy, world.",             // expected
+                },
+                // Case-sensitive from end
+                new object [] {
+                    "world, world, World.",             // source
+                    "world",                            // match
+                    "buddy",                            // replace
+                    true,                               // fromEnd
+                    "world, buddy, World.",             // expected
+                },
             };
+
+            [TestCase("{{ 'Hello hello' | string.remove_first 'hello' }}", "Hello ")]
+            [TestCase("{{ 'hello Hello' | string.remove_last 'hello' }}", " Hello")]
+            [TestCase("{{ 'HELLO' | string.replace_first 'hello' 'bye' }}", "HELLO")]
+            public void TestReplaceAndRemoveFirstAreCaseSensitive(string script, string expected)
+            {
+                Assert.That(Template.Parse(script).Render(), Is.EqualTo(expected));
+            }
+
+            [Test]
+            public void TestLiquidReplaceFirstIsCaseSensitive()
+            {
+                var template = Template.ParseLiquid("{{ 'Hello hello' | replace_first: 'hello', 'bye' }}|{{ 'Hello hello' | remove_first: 'hello' }}");
+                Assert.That(template.Render(), Is.EqualTo("Hello bye|Hello "));
+            }
 
             [Test]
             public void TestPadLeft()

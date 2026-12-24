@@ -620,6 +620,7 @@ namespace Scriban.Functions
 
         /// <summary>
         /// Removes the first occurrence of a substring from a string.
+        /// The comparison is ordinal: case-sensitive and independent of the current culture.
         /// </summary>
         /// <param name="text">The input string</param>
         /// <param name="remove">The first occurence of substring to remove from the `text` string</param>
@@ -643,6 +644,7 @@ namespace Scriban.Functions
 
         /// <summary>
         /// Removes the last occurrence of a substring from a string.
+        /// The comparison is ordinal: case-sensitive and independent of the current culture.
         /// </summary>
         /// <param name="text">The input string</param>
         /// <param name="remove">The last occurence of substring to remove from the `text` string</param>
@@ -732,8 +734,8 @@ namespace Scriban.Functions
             var replaceValue = replace ?? string.Empty;
 
             var indexOfMatch = fromEnd
-                ? text.LastIndexOf(match, StringComparison.OrdinalIgnoreCase)
-                : text.IndexOf(match, StringComparison.OrdinalIgnoreCase);
+                ? text.LastIndexOf(match, StringComparison.Ordinal)
+                : text.IndexOf(match, StringComparison.Ordinal);
 
             if (indexOfMatch < 0)
             {
@@ -757,6 +759,7 @@ namespace Scriban.Functions
 
         /// <summary>
         /// Replaces the first occurrence of a string with a substring.
+        /// The comparison is ordinal: case-sensitive and independent of the current culture.
         /// </summary>
         /// <param name="context">The template context</param>
         /// <param name="text">The input string</param>
