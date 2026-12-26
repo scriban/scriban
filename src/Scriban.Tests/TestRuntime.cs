@@ -26,6 +26,32 @@ namespace Scriban.Tests
     [TestFixture]
     public class TestRuntime
     {
+        [TestCase("numbers contains 2", "y")]
+        [TestCase("numbers contains 4", "n")]
+        [TestCase("longs contains 2", "y")]
+        [TestCase("names contains 'bob'", "y")]
+        [TestCase("names contains 'bo'", "n")]
+        [TestCase("numbers contains '2'", "n")]
+        [TestCase("mixed contains 2", "y")]
+        [TestCase("mixed contains 'b'", "y")]
+        [TestCase("'abc' contains 'b'", "y")]
+        [TestCase("days contains 'Monday'", "y")]
+        public void LiquidContainsLooksForAnItemInAList(string condition, string expected)
+        {
+            var template = Template.ParseLiquid("{% if " + condition + " %}y{% else %}n{% endif %}");
+
+            var result = template.Render(new
+            {
+                numbers = new[] { 1, 2, 3 },
+                longs = new List<long> { 1, 2, 3 },
+                names = new[] { "alice", "bob" },
+                mixed = new object[] { "b", null, false, 2 },
+                days = new[] { DayOfWeek.Monday },
+            });
+
+            Assert.That(result, Is.EqualTo(expected));
+        }
+
         private static ScriptPage GetPage(Template template)
         {
             return template.Page ?? throw new AssertionException("Expected parsed template page to be available.");

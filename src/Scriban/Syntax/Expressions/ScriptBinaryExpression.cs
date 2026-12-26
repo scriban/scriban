@@ -160,6 +160,13 @@ namespace Scriban.Syntax
                 return leftValue is not null ? rightValue : leftValue;
             }
 
+            // In Liquid, `contains` on a list looks for an item, not for a substring.
+            if (op == ScriptBinaryOperator.LiquidContains && rightValue is not null && leftValue is IEnumerable items
+                && leftValue is not (string or ScriptRawString or IDictionary or IDictionary<string, object?>))
+            {
+                return ContainsItem(context, span, leftSpan, items, rightSpan, rightValue);
+            }
+
             switch (op)
             {
                 case ScriptBinaryOperator.LiquidHasKey:
@@ -253,6 +260,28 @@ namespace Scriban.Syntax
             }
 
             throw new ScriptRuntimeException(span, $"The operator `{op.ToText()}` is not supported between `{context.FormatErrorValue(leftValue)}` and `{context.FormatErrorValue(rightValue)}`");
+        }
+
+        private static bool ContainsItem(TemplateContext context, SourceSpan span, SourceSpan leftSpan, IEnumerable items, SourceSpan rightSpan, object rightValue)
+        {
+            if (rightValue is char c) rightValue = c.ToString();
+            else if (rightValue is ScriptRawString raw) rightValue = raw.Text;
+
+            using var loopScope = context.EnterLoopScope();
+            var loopType = items is System.Linq.IQueryable ? TemplateContext.LoopType.Queryable : TemplateContext.LoopType.Default;
+            foreach (var element in items)
+            {
+                context.StepLoop(span, loopType);
+                var item = element is ScriptRawString rawElement ? rawElement.Text : element is char ch ? ch.ToString() : element is Enum && rightValue is string ? element.ToString() : element;
+                // Text only equals text. Other values compare as `==` does, so that an int matches a long.
+                var found = item is string || rightValue is string
+                    ? item is string && rightValue is string && item.Equals(rightValue)
+                    : item is not null && (item.Equals(rightValue) || item is IConvertible && rightValue is IConvertible && item is not bool && rightValue is not bool
+                        && Evaluate(context, span, ScriptBinaryOperator.CompareEqual, leftSpan, item, rightSpan, rightValue) is true);
+                if (found) return true;
+            }
+
+            return false;
         }
 
         private static object? CalculateEmpty(TemplateContext context, SourceSpan span, ScriptBinaryOperator op, SourceSpan leftSpan, object? leftValue, SourceSpan rightSpan, object? rightValue)
