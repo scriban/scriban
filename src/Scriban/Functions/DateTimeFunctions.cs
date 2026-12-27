@@ -95,7 +95,7 @@ namespace Scriban.Functions
             { 'u', ((dateTime, cultureInfo) => ((dateTime.DayOfWeek == DayOfWeek.Sunday) ? 7 : (int) dateTime.DayOfWeek).ToString(cultureInfo), null) },
             { 'U', ((dateTime, cultureInfo) => cultureInfo.Calendar.GetWeekOfYear(dateTime, cultureInfo.DateTimeFormat.CalendarWeekRule, DayOfWeek.Sunday).ToString("D2", cultureInfo), null) },
             { 'v', ((dateTime, cultureInfo) => string.Format(CultureInfo.InvariantCulture, "{0,2}-{1}-{2:D4}", dateTime.Day, dateTime.ToString("MMM", CultureInfo.InvariantCulture).ToUpper(), dateTime.Year), null) },
-            { 'V', ((dateTime, cultureInfo) => cultureInfo.Calendar.GetWeekOfYear(dateTime, CalendarWeekRule.FirstFourDayWeek, DayOfWeek.Monday).ToString("D2", cultureInfo), null) },
+            { 'V', ((dateTime, cultureInfo) => GetIsoWeekOfYear(dateTime).ToString("D2", cultureInfo), null) },
             { 'W', ((dateTime, cultureInfo) => cultureInfo.Calendar.GetWeekOfYear(dateTime, cultureInfo.DateTimeFormat.CalendarWeekRule, DayOfWeek.Monday).ToString("D2", cultureInfo), null) },
             { 'w', ((dateTime, cultureInfo) => ((int) dateTime.DayOfWeek).ToString(cultureInfo), null) },
             { 'x', ((dateTime, cultureInfo) => dateTime.ToString("d", cultureInfo), "d") },
@@ -559,6 +559,15 @@ namespace Scriban.Functions
                 _toStringLimit = previousLimit;
                 _toStringContext = previousContext;
             }
+        }
+
+        private static int GetIsoWeekOfYear(DateTime dateTime)
+        {
+            // An ISO 8601 week belongs to the year that contains its Thursday.
+            // Calendar.GetWeekOfYear returns 53 for the last days of December that are already in week 1.
+            var daysSinceMonday = ((int)dateTime.DayOfWeek + 6) % 7;
+            var thursday = dateTime.AddDays(3 - daysSinceMonday);
+            return (thursday.DayOfYear - 1) / 7 + 1;
         }
 
         private static string FormatDateTime(DateTime datetime, string pattern, CultureInfo culture, int limitToString, TemplateContext? context = null)
