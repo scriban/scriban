@@ -372,19 +372,45 @@ namespace Scriban.Parsing
 
         private ScriptStatement ParseLiquidIncDecStatement(bool isDec)
         {
-            var incdecStatement = Open<ScriptExpressionStatement>();
+            // Create a block statement equivalent, a counter starting at 0:
+            // variable = variable ?? 0;
+            // variable++ (or --variable)
+            var block = Open<ScriptBlockStatement>();
             NextToken(); // skip increment/decrement keyword
 
-            var binaryExpression = Open<ScriptBinaryExpression>();
-            binaryExpression.Left = ExpectAndParseVariable(incdecStatement);
-            binaryExpression.Right = new ScriptLiteral() {Span = binaryExpression.Span, Value = 1};
-            binaryExpression.Operator = isDec ? ScriptBinaryOperator.Subtract : ScriptBinaryOperator.Add;
+            var variable = ExpectAndParseVariable(block);
             ExpectEndOfStatement();
+            Close(block);
 
-            incdecStatement.Expression = binaryExpression;
-
-            Close(binaryExpression);
-            return Close(incdecStatement);
+            block.Statements.Add(new ScriptExpressionStatement()
+            {
+                Span = block.Span,
+                Expression = new ScriptAssignExpression()
+                {
+                    Span = block.Span,
+                    Target = variable,
+                    Value = new ScriptBinaryExpression()
+                    {
+                        Span = block.Span,
+                        Left = variable?.Clone() as ScriptExpression,
+                        Operator = ScriptBinaryOperator.EmptyCoalescing,
+                        OperatorToken = ScriptToken.DoubleQuestion(),
+                        Right = new ScriptLiteral(0) {Span = block.Span}
+                    }
+                }
+            });
+            block.Statements.Add(new ScriptExpressionStatement()
+            {
+                Span = block.Span,
+                Expression = new ScriptIncrementDecrementExpression()
+                {
+                    Span = block.Span,
+                    Right = variable?.Clone() as ScriptExpression,
+                    Operator = isDec ? ScriptUnaryOperator.Decrement : ScriptUnaryOperator.Increment,
+                    Post = !isDec
+                }
+            });
+            return block;
         }
 
         private ScriptStatement ParseLiquidIncludeStatement()

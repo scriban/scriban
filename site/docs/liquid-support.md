@@ -20,6 +20,7 @@ Scriban supports all the [core liquid syntax](https://shopify.github.io/liquid/)
   - [<code>for</code> tag](#for-tag)
   - [<code>tablerow</code> tag](#tablerow-tag)
   - [<code>capture</code> tag](#capture-tag)
+  - [<code>increment</code> and <code>decrement</code> tags](#increment-and-decrement-tags)
   - [Pipe calls](#pipe-calls)
 - [Supported filters](#supported-filters)
 - [Converting <code>liquid</code> to <code>scriban</code> using <code>liquid2scriban</code>](#converting-liquid-to-scriban-using-liquid2scriban)
@@ -285,6 +286,26 @@ Liquid `capture <variable>`/`endcapture` tags translate to a [`capture <expressi
 {{ "{{" }}- end -{{ "}}" }}
 {{ "{{" }} variable {{ "}}" }}
 ```
+
+
+### `increment` and `decrement` tags
+
+Liquid `increment <variable>` and `decrement <variable>` tags translate to an assignment that starts the counter at 0, and an increment or decrement of the variable
+
+> **liquid**
+```liquid
+{% increment variable %}
+{% decrement variable %}
+```
+
+> **scriban**
+```scriban
+{{ "{{" }} variable = variable ?? 0; variable++ {{ "}}" }}
+{{ "{{" }} variable = variable ?? 0; --variable {{ "}}" }}
+```
+
+> [!NOTE]
+> In liquid, a counter is independent of a variable of the same name created with `assign` or `capture`. In Scriban they are the same variable.
 
 
 ### Pipe calls
