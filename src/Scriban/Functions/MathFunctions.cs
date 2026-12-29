@@ -95,6 +95,8 @@ namespace Scriban.Functions
         /// <summary>
         /// Returns the smallest integer greater than or equal to the specified number.
         /// </summary>
+        /// <param name="context">The template context</param>
+        /// <param name="span">The source span</param>
         /// <param name="value">The input value</param>
         /// <returns>The smallest integer greater than or equal to the specified number.</returns>
         /// <remarks>
@@ -107,6 +109,22 @@ namespace Scriban.Functions
         /// 5
         /// ```
         /// </remarks>
+        public static object? Ceil(TemplateContext context, SourceSpan span, object? value)
+        {
+            if (value is decimal decimalValue)
+            {
+                return Math.Ceiling(decimalValue);
+            }
+
+            return Ceil(context.ToObject<double>(span, value));
+        }
+
+        /// <summary>
+        /// Returns the smallest integer greater than or equal to the specified number.
+        /// </summary>
+        /// <param name="value">The input value</param>
+        /// <returns>The smallest integer greater than or equal to the specified number.</returns>
+        [ScriptMemberIgnore]
         public static double Ceil(double value)
         {
             return Math.Ceiling(value);
@@ -153,6 +171,8 @@ namespace Scriban.Functions
         /// <summary>
         /// Returns the largest integer less than or equal to the specified number.
         /// </summary>
+        /// <param name="context">The template context</param>
+        /// <param name="span">The source span</param>
         /// <param name="value">The input value</param>
         /// <returns>The largest integer less than or equal to the specified number.</returns>
         /// <remarks>
@@ -165,6 +185,22 @@ namespace Scriban.Functions
         /// 4
         /// ```
         /// </remarks>
+        public static object? Floor(TemplateContext context, SourceSpan span, object? value)
+        {
+            if (value is decimal decimalValue)
+            {
+                return Math.Floor(decimalValue);
+            }
+
+            return Floor(context.ToObject<double>(span, value));
+        }
+
+        /// <summary>
+        /// Returns the largest integer less than or equal to the specified number.
+        /// </summary>
+        /// <param name="value">The input value</param>
+        /// <returns>The largest integer less than or equal to the specified number.</returns>
+        [ScriptMemberIgnore]
         public static double Floor(double value)
         {
             return Math.Floor(value);
@@ -386,6 +422,8 @@ namespace Scriban.Functions
         /// <summary>
         /// Rounds a value to the nearest integer or to the specified number of fractional digits.
         /// </summary>
+        /// <param name="context">The template context</param>
+        /// <param name="span">The source span</param>
         /// <param name="value">The input value</param>
         /// <param name="precision">The number of fractional digits in the return value. Default is 0.</param>
         /// <returns>A value rounded to the nearest integer or to the specified number of fractional digits.</returns>
@@ -401,6 +439,23 @@ namespace Scriban.Functions
         /// 4.56
         /// ```
         /// </remarks>
+        public static object? Round(TemplateContext context, SourceSpan span, object? value, int precision = 0)
+        {
+            if (value is decimal decimalValue)
+            {
+                return Math.Round(decimalValue, precision);
+            }
+
+            return Round(context.ToObject<double>(span, value), precision);
+        }
+
+        /// <summary>
+        /// Rounds a value to the nearest integer or to the specified number of fractional digits.
+        /// </summary>
+        /// <param name="value">The input value</param>
+        /// <param name="precision">The number of fractional digits in the return value. Default is 0.</param>
+        /// <returns>A value rounded to the nearest integer or to the specified number of fractional digits.</returns>
+        [ScriptMemberIgnore]
         public static double Round(double value, int precision = 0)
         {
             return Math.Round(value, precision);

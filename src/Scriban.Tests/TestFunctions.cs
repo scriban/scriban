@@ -684,6 +684,21 @@ namespace Scriban.Tests
                 TestParser.AssertTemplate("text(1,4) : error : minValue must be greater than maxValue", "{{ math.random 11 10 }}");
             }
 
+            [TestCase("1.02", "{{ 1.015m | math.round 2 }}")]
+            [TestCase("1.02", "{{ 1.015m | math.format '0.00' }}")]
+            [TestCase("2", "{{ 1.5m | math.round }}")]
+            [TestCase("1234567890123456.78", "{{ 1234567890123456.785m | math.round 2 }}")]
+            [TestCase("12345678901234567", "{{ 12345678901234567.8m | math.floor }}")]
+            [TestCase("12345678901234568", "{{ 12345678901234567.1m | math.ceil }}")]
+            [TestCase("true", "{{ (1.015m | math.round 2) == 1.02m }}")]
+            [TestCase("1.01", "{{ 1.015 | math.round 2 }}")]
+            [TestCase("5|4|5", "{{ 5 | math.round }}|{{ 4.6 | math.floor }}|{{ 4.3 | math.ceil }}")]
+            [TestCase("0|0|0", "{{ null | math.round }}|{{ null | math.floor }}|{{ null | math.ceil }}")]
+            public void TestRoundingKeepsDecimals(string expected, string script)
+            {
+                TestParser.AssertTemplate(expected, script);
+            }
+
             [Test]
             public void TestFormatWithCulture()
             {
