@@ -1669,6 +1669,32 @@ f(1)
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestLiquidNewlineToBr(bool liquidFunctionsToScriban)
+        {
+            var parserOptions = new ParserOptions { LiquidFunctionsToScriban = liquidFunctionsToScriban };
+            var template = Template.ParseLiquid("{{ text | newline_to_br }}|{{ '' | newline_to_br }}|{{ text | escape | newline_to_br }}", parserOptions: parserOptions);
+            Assert.False(template.HasErrors, template.Messages.ToString());
+
+            var result = template.Render(new { text = "<a>\nb\r\nc" });
+
+            Assert.AreEqual("<a><br />\nb<br />\r\nc||&lt;a&gt;<br />\nb<br />\r\nc", result);
+        }
+
+        [Test]
+        public void TestLiquidNewlineToBrCanBeOverridden()
+        {
+            var template = Template.ParseLiquid("{{ 'a' | newline_to_br }}");
+            var scriptObject = new ScriptObject();
+            scriptObject.Import("newline_to_br", new Func<string, string>(text => $"custom {text}"));
+
+            // A filter registered by the application still wins over the built-in one
+            var context = new LiquidTemplateContext();
+            context.PushGlobal(scriptObject);
+            Assert.AreEqual("custom a", template.Render(context));
+        }
+
         [Test]
         public void TestImportedFunctionPipeValueUsesFirstArgument()
         {

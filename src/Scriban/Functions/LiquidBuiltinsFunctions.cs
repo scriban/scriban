@@ -133,7 +133,7 @@ namespace Scriban.Functions
                 SetValue("map", array["map"], true);
                 SetValue("minus", math["minus"], true);
                 SetValue("modulo", math["modulo"], true);
-                //SetValue("newline_to_br", html["newline_to_br"], true);
+                SetValue("newline_to_br", html["newline_to_br"], true);
                 SetValue("plus", math["plus"], true);
                 SetValue("prepend", str["prepend"], true);
                 SetValue("remove", str["remove"], true);
