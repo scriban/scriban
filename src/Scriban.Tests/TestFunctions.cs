@@ -696,6 +696,48 @@ namespace Scriban.Tests
 
         public class Dates
         {
+            [TestCase("2013-09-12", "36 36")]
+            [TestCase("2016-01-05", "01 01")]
+            [TestCase("2013-01-01", "00 00")]
+            [TestCase("2012-01-01", "01 00")]
+            [TestCase("2018-01-01", "00 01")]
+            [TestCase("2012-12-31", "53 53")]
+            [TestCase("2017-12-31", "53 52")]
+            public void TestWeekOfYear(string date, string expected)
+            {
+                TestParser.AssertTemplate(expected, $@"{{{{ date.parse ""{date}"" | date.to_string ""%g%U %W"" }}}}");
+            }
+
+            [TestCase("en-US")]
+            [TestCase("de-DE")]
+            [TestCase("fr-FR")]
+            public void TestWeekOfYearIgnoresTheWeekRuleOfTheCulture(string culture)
+            {
+                TestParser.AssertTemplate("01 00", $@"{{{{ date.parse ""2012-01-01"" | date.to_string ""%U %W"" ""{culture}"" }}}}");
+            }
+
+            [Test]
+            public void TestWeekOfYearCountsSundaysAndMondays()
+            {
+                var functions = new DateTimeFunctions();
+                var sundays = 0;
+                var mondays = 0;
+                for (var date = new DateTime(2000, 1, 1); date.Year < 2029; date = date.AddDays(1))
+                {
+                    if (date.DayOfYear == 1)
+                    {
+                        sundays = 0;
+                        mondays = 0;
+                    }
+
+                    if (date.DayOfWeek == DayOfWeek.Sunday) sundays++;
+                    if (date.DayOfWeek == DayOfWeek.Monday) mondays++;
+
+                    var expected = $"{sundays:D2} {mondays:D2}";
+                    Assert.AreEqual(expected, functions.ToString(date, "%U %W", CultureInfo.InvariantCulture), date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                }
+            }
+
             [Test]
             public void TestAddTimeSpanToDate()
             {
