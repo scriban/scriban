@@ -73,6 +73,8 @@ In addition to this, scriban supports the creation of an [`object`](language.md#
 
 ## Supported operators
 
+`contains` looks for a substring in text and a whole item in a list (`IList`). For example, `["bob"]` contains `"bob"` but not `"bo"`. Numeric items can match other numeric types, not strings. A `nil` or `false` search value never matches a list. Queries (`IQueryable`) are not searched.
+
 Liquid supports only conditional expressions and they directly translate to [conditionnal expressions](language.md#85-conditional-expressions) in scriban.
 
 In addition to this, scriban supports:
