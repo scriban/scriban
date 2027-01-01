@@ -298,6 +298,32 @@ namespace Scriban.Tests
                 TestParser.AssertTemplate("false", "{{ value | array.contains 'Third' }}", model: new ObjectModel { Value = mixed });
                 TestParser.AssertTemplate("false", "{{ null | array.contains 100 }}");
             }
+
+            [TestCase("{{ longs | array.contains 2 }}", "true")]
+            [TestCase("{{ longs | array.contains 4 }}", "false")]
+            [TestCase("{{ longs | array.contains 2.5 }}", "false")]
+            [TestCase("{{ longs | array.contains '2' }}", "false")]
+            [TestCase("{{ longs | array.contains true }}", "false")]
+            [TestCase("{{ decimals | array.contains 2.5 }}", "true")]
+            [TestCase("{{ decimals | array.contains 1 }}", "true")]
+            [TestCase("{{ [1, 2] | array.contains id }}", "true")]
+            [TestCase("{{ [1, 2] | array.contains 2.0 }}", "true")]
+            [TestCase("{{ [9007199254740993] | array.contains 9007199254740992.0 }}", "false")]
+            public void TestContainsNumbersOfDifferentTypes(string template, string expected)
+            {
+                var model = new { longs = new List<long> { 1, 2, 3 }, decimals = new[] { 1m, 2.5m }, id = 2L };
+
+                Assert.AreEqual(expected, Template.Parse(template).Render(model));
+            }
+
+            [Test]
+            public void TestContainsNumbersWithoutContext()
+            {
+                Assert.True(ArrayFunctions.Contains(new List<long> { 1, 2 }, 2));
+                Assert.False(ArrayFunctions.Contains(new List<long> { 1, 2 }, 3));
+                Assert.False(ArrayFunctions.Contains(new List<long> { 1, 2 }, "2"));
+            }
+
             class ObjectModel
             {
                 public object[]? Value { get; set; }

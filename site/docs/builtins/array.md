@@ -672,7 +672,7 @@ array.contains <list> <item>
 
 #### Description
 
-Returns if a `list` contains a specific `item`.
+Returns if a `list` contains a specific `item`. Numbers are compared by value, so an `int` can match a `long`.
 
 #### Arguments
 
