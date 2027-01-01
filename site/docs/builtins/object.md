@@ -459,7 +459,7 @@ A JSON representation of the value
 true
 null
 ```
-`object.to_json` serializes primitive/scalar values and values implementing `IFormattable` directly with System.Text.Json. For these values, serialization does not use `TemplateContext.MemberFilter` or `TemplateContext.MemberRenamer`. Do not expose objects containing data that templates must not access; prefer explicit `ScriptObject` / `ScriptArray` models for untrusted templates.
+`object.to_json` writes a `BigInteger` as an exact JSON number rather than an object containing its .NET properties. Consumers that parse numbers as floating point may lose precision. Other primitive/scalar values and values implementing `IFormattable` are serialized directly with System.Text.Json. For these values, serialization does not use `TemplateContext.MemberFilter` or `TemplateContext.MemberRenamer`. Do not expose objects containing data that templates must not access; prefer explicit `ScriptObject` / `ScriptArray` models for untrusted templates.
 
 > [!NOTE]
 > This document was automatically generated from the source code using `Scriban.DocGen`.
