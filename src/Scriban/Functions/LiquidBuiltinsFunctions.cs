@@ -34,6 +34,11 @@ namespace Scriban.Functions
             BuiltinFunctions.CopyWritableCloneTo(BuiltinFunctions.Default, this);
             // And we create the liquid alias
             BuiltinFunctions.CopyWritableCloneTo(Default, this);
+
+            // Translated filters (including those in includes) must receive the original typed input.
+            var date = this["date"] as DateTimeFunctions ?? throw new InvalidOperationException("Missing builtin `date` object.");
+            date.SetValue("parse_to_string", DynamicCustomFunction.Create(
+                new Func<TemplateContext, object?, string?, string?, string?, string?, string?>(date.LiquidDate)), true);
         }
 
         public static bool TryLiquidToScriban(string liquidBuiltin, out string? target, out string? member)
