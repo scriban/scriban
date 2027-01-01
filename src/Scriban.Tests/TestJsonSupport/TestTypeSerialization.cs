@@ -5,7 +5,10 @@
 using Newtonsoft.Json.Linq;
 using System;
 using System.Globalization;
+using System.Numerics;
 using System.Text.Json;
+using Scriban.Functions;
+using Scriban.Runtime;
 
 namespace Scriban.Tests.TestJsonSupport;
 
@@ -23,8 +26,47 @@ public class TestTypeSerialization {
         [(float) 99.99f, "99.99"],
         [(Enum) StringSplitOptions.RemoveEmptyEntries, "1"],
         [(Guid) Guid.Parse("82865716-6e99-4ba9-9a12-3e8b2e3cd891"), "\"82865716-6e99-4ba9-9a12-3e8b2e3cd891\""],
-        [(Uri) new Uri("/relative/url/?with=query", UriKind.Relative), "\"/relative/url/?with=query\""]
+        [(Uri) new Uri("/relative/url/?with=query", UriKind.Relative), "\"/relative/url/?with=query\""],
+        [(BigInteger) BigInteger.Parse("99999999999999999999"), "99999999999999999999"],
+        [(BigInteger) BigInteger.Parse("-99999999999999999999"), "-99999999999999999999"]
     ];
+
+    [Test]
+    public void BigIntegerChecksSignAndRemainingJsonBudget()
+    {
+        var context = new TemplateContext();
+        context.PushCulture(CultureInfo.GetCultureInfo("fa-IR"));
+        foreach (var number in new[] { BigInteger.Zero, BigInteger.Pow(10, 30) - 1, BigInteger.Pow(10, 30), -BigInteger.Pow(10, 30) })
+        {
+            var value = new ScriptArray { 1, new ScriptObject { ["x"] = number } };
+            var expected = "[1,{\"x\":" + number.ToString(CultureInfo.InvariantCulture) + "}]";
+            context.LimitToString = expected.Length;
+            Assert.AreEqual(expected, ObjectFunctions.ToJson(context, value));
+            context.LimitToString--;
+            Assert.Throws<InvalidOperationException>(() => ObjectFunctions.ToJson(context, value));
+            context.LimitToString = 0;
+            Assert.AreEqual(expected, ObjectFunctions.ToJson(context, value));
+        }
+    }
+
+    [Test]
+    public void RejectsOversizedBigIntegerBeforeAllocatingDecimalText()
+    {
+        var context = new TemplateContext { LimitToString = 16 };
+        var value = BigInteger.One << 200000;
+        Assert.Throws<InvalidOperationException>(() => ObjectFunctions.ToJson(context, value));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        try
+        {
+            ObjectFunctions.ToJson(context, value);
+            Assert.Fail("Expected a string limit error.");
+        }
+        catch (InvalidOperationException)
+        {
+            // The decimal string alone would require more than 120 KB.
+            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(64000));
+        }
+    }
 
     [TestCaseSource(nameof(TestValues))]
     public void Can_serialize_special_types_and_structs_to_json(object modelValue, string expected)

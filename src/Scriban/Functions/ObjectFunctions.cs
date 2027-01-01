@@ -11,6 +11,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -597,7 +598,7 @@ namespace Scriban.Functions
         /// true
         /// null
         /// ```
-        /// `object.to_json` serializes primitive/scalar values and values implementing `IFormattable` directly with System.Text.Json. For these values, serialization does not use `TemplateContext.MemberFilter` or `TemplateContext.MemberRenamer`. Do not expose objects containing data that templates must not access; prefer explicit `ScriptObject` / `ScriptArray` models for untrusted templates.
+        /// `object.to_json` writes a `BigInteger` as an exact JSON number rather than an object containing its .NET properties. Consumers that parse numbers as floating point may lose precision. Other primitive/scalar values and values implementing `IFormattable` are serialized directly with System.Text.Json. For these values, serialization does not use `TemplateContext.MemberFilter` or `TemplateContext.MemberRenamer`. Do not expose objects containing data that templates must not access; prefer explicit `ScriptObject` / `ScriptArray` models for untrusted templates.
         /// </remarks>
         [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Serializing known primitive types, strings, and IFormattable values.")]
         [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Serializing known primitive types, strings, and IFormattable values.")]
@@ -620,13 +621,13 @@ namespace Scriban.Functions
             var path = new HashSet<object>(ReferenceEqualityComparer.Default);
             using var loopScope = context.EnterLoopScope();
 
-            WriteValue(context, writer, value, 0, path);
+            WriteValue(value, 0);
             writer.Flush();
 
             var json = Encoding.UTF8.GetString(stream.GetBuffer(), 0, checked((int)stream.Length));
             return json;
 
-            static void WriteValue(TemplateContext context, Utf8JsonWriter writer, object? value, int depth, HashSet<object> path)
+            void WriteValue(object? value, int depth, bool needsComma = false)
             {
                 context.CheckAbort();
                 try
@@ -665,7 +666,18 @@ namespace Scriban.Functions
                         StringFunctions.VerifyResultStringLength(context, text.Length);
                     }
 
-                    if (
+                    // System.Text.Json has no BigInteger converter and writes its public properties instead.
+                    if (value is BigInteger bigInteger)
+                    {
+                        if (context.LimitToString > 0)
+                        {
+                            writer.Flush();
+                            // Include pending array separators and closing brackets/braces in the budget.
+                            stream.CheckIntegerLength(bigInteger, depth - 1 + (needsComma ? 1 : 0));
+                        }
+                        writer.WriteRawValue(bigInteger.ToString(CultureInfo.InvariantCulture));
+                    }
+                    else if (
                         value is null ||
                         value is string ||
                         value is bool ||
@@ -681,10 +693,12 @@ namespace Scriban.Functions
                         var list = context.ToList(context.CurrentSpan, value);
                         if (list is not null)
                         {
+                            var first = true;
                             foreach (var x in list)
                             {
                                 context.StepLoop(context.CurrentSpan);
-                                WriteValue(context, writer, x, depth, path);
+                                WriteValue(x, depth, !first);
+                                first = false;
                             }
                         }
                         writer.WriteEndArray();
@@ -701,7 +715,7 @@ namespace Scriban.Functions
                                 StringFunctions.VerifyResultStringLength(context, member.Length);
                                 writer.WritePropertyName(member);
                                 writer.Flush();
-                                WriteValue(context, writer, memberValue, depth, path);
+                                WriteValue(memberValue, depth);
                             }
                         }
                         writer.WriteEndObject();
@@ -732,6 +746,20 @@ namespace Scriban.Functions
             public JsonLimitStream(TemplateContext context)
             {
                 _context = context;
+            }
+
+            public void CheckIntegerLength(BigInteger value, int punctuation)
+            {
+                var limit = _context.LimitToString;
+                var available = limit - _characterCount - punctuation - (value.Sign < 0 ? 1 : 0);
+
+                // 2^3 < 10 < 2^4. Only compare with 10^available when the bit count is inconclusive.
+                var bits = ScriptBinaryExpression.GetBitLength(value);
+                if (available < 1 || bits > 4 * available ||
+                    (bits > 3 * available && BigInteger.Abs(value) >= BigInteger.Pow(10, (int)available)))
+                {
+                    StringFunctions.VerifyResultStringLength(limit, (long)limit + 1);
+                }
             }
 
             public override void Write(byte[] buffer, int offset, int count)
