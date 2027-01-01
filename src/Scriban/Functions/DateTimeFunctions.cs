@@ -94,10 +94,10 @@ namespace Scriban.Functions
             { 't', ((dateTime, cultureInfo) => "\t", null) },
             { 'T', ((dateTime, cultureInfo) => dateTime.ToString("HH:mm:ss", cultureInfo), "HH:mm:ss") },
             { 'u', ((dateTime, cultureInfo) => ((dateTime.DayOfWeek == DayOfWeek.Sunday) ? 7 : (int) dateTime.DayOfWeek).ToString(cultureInfo), null) },
-            { 'U', ((dateTime, cultureInfo) => cultureInfo.Calendar.GetWeekOfYear(dateTime, cultureInfo.DateTimeFormat.CalendarWeekRule, DayOfWeek.Sunday).ToString("D2", cultureInfo), null) },
+            { 'U', ((dateTime, cultureInfo) => GetWeekOfYear(dateTime, cultureInfo, DayOfWeek.Sunday).ToString("D2", cultureInfo), null) },
             { 'v', ((dateTime, cultureInfo) => string.Format(CultureInfo.InvariantCulture, "{0,2}-{1}-{2:D4}", dateTime.Day, dateTime.ToString("MMM", CultureInfo.InvariantCulture).ToUpper(), dateTime.Year), null) },
             { 'V', ((dateTime, cultureInfo) => GetIsoWeekOfYear(dateTime, cultureInfo.Calendar).ToString("D2", cultureInfo), null) },
-            { 'W', ((dateTime, cultureInfo) => cultureInfo.Calendar.GetWeekOfYear(dateTime, cultureInfo.DateTimeFormat.CalendarWeekRule, DayOfWeek.Monday).ToString("D2", cultureInfo), null) },
+            { 'W', ((dateTime, cultureInfo) => GetWeekOfYear(dateTime, cultureInfo, DayOfWeek.Monday).ToString("D2", cultureInfo), null) },
             { 'w', ((dateTime, cultureInfo) => ((int) dateTime.DayOfWeek).ToString(cultureInfo), null) },
             { 'x', ((dateTime, cultureInfo) => dateTime.ToString("d", cultureInfo), "d") },
             { 'X', ((dateTime, cultureInfo) => dateTime.ToString("T", cultureInfo), "T") },
@@ -106,6 +106,22 @@ namespace Scriban.Functions
             { 'Z', ((dateTime, cultureInfo) => dateTime.ToString("zzz", cultureInfo), "zzz") },
             { '%', ((dateTime, cultureInfo) => "%", null) }
         };
+
+        /// <summary>
+        /// Gets the week of the year for <c>%U</c> and <c>%W</c>: week 1 starts on the first
+        /// <paramref name="firstDayOfWeek"/> of the year and the days before it are in week 0.
+        /// </summary>
+        private static int GetWeekOfYear(DateTime dateTime, CultureInfo cultureInfo, DayOfWeek firstDayOfWeek)
+        {
+            if (cultureInfo.Calendar is not GregorianCalendar)
+            {
+                return cultureInfo.Calendar.GetWeekOfYear(dateTime, cultureInfo.DateTimeFormat.CalendarWeekRule, firstDayOfWeek);
+            }
+
+            // Calendar.GetWeekOfYear never returns 0.
+            var daysSinceFirstDayOfWeek = ((int)dateTime.DayOfWeek - (int)firstDayOfWeek + 7) % 7;
+            return (dateTime.DayOfYear + 6 - daysSinceFirstDayOfWeek) / 7;
+        }
 
         /// <summary>
         /// Initializes a new instance of the <see cref="DateTimeFunctions"/> class.
@@ -513,6 +529,8 @@ namespace Scriban.Functions
         /// | `"%Y"` |  `"2013"`         | Year of the time
         /// | `"%Z"` |  `"+05:30"`       | Gives Time Zone of the time
         /// | `"%%"` |  `"%"`            | Output the character `%`
+        ///
+        /// For Gregorian calendars, `%U` and `%W` count from the first Sunday and Monday respectively, not the culture's week rule. For example, 2016-01-01 gives `00 00` and 2016-01-05 gives `01 01` (previously `02 02` with invariant culture). Other calendars retain their week rules.
         ///
         /// Note that the format is using a good part of the ruby format ([source](http://apidock.com/ruby/DateTime/strftime))
         /// ```scriban-html

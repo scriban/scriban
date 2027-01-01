@@ -427,6 +427,8 @@ Suppose that `date.now` would return the date `2013-09-12 22:49:27 +0530`, the f
 | `"%Z"` |  `"+05:30"`       | Gives Time Zone of the time
 | `"%%"` |  `"%"`            | Output the character `%`
 
+For Gregorian calendars, `%U` and `%W` count from the first Sunday and Monday respectively, not the culture's week rule. For example, 2016-01-01 gives `00 00` and 2016-01-05 gives `01 01` (previously `02 02` with invariant culture). Other calendars retain their week rules.
+
 Note that the format is using a good part of the ruby format ([source](http://apidock.com/ruby/DateTime/strftime))
 > **input** [Try out](/?template=%7B%7B%20date.parse%20%272016%2F01%2F05%27%20%7C%20date.to_string%20%27%25d%20%25b%20%25Y%27%20%7D%7D%0A%7B%7B%20date.parse%20%272016%2F01%2F05%27%20%7C%20date.to_string%20%27%25d%20%25B%20%25Y%27%20%27fr-FR%27%20%7D%7D&model=%7B%7D)
 ```scriban-html
