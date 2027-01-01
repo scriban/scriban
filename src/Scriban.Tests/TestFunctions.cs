@@ -728,6 +728,18 @@ namespace Scriban.Tests
                 TestParser.AssertTemplate("01 00", $@"{{{{ date.parse ""2012-01-01"" | date.to_string ""%U %W"" ""{culture}"" }}}}");
             }
 
+            [TestCase("fa-IR")]
+            [TestCase("ar-SA")]
+            public void TestWeekOfYearKeepsNonGregorianRule(string name)
+            {
+                var culture = CultureInfo.GetCultureInfo(name);
+                var date = new DateTime(2024, 3, 21);
+                var rule = culture.DateTimeFormat.CalendarWeekRule;
+                var sunday = culture.Calendar.GetWeekOfYear(date, rule, DayOfWeek.Sunday);
+                var monday = culture.Calendar.GetWeekOfYear(date, rule, DayOfWeek.Monday);
+                Assert.AreEqual($"{sunday:D2} {monday:D2}", new DateTimeFunctions().ToString(date, "%U %W", culture));
+            }
+
             [Test]
             public void TestWeekOfYearCountsSundaysAndMondays()
             {

@@ -113,9 +113,14 @@ namespace Scriban.Functions
         /// </summary>
         private static int GetWeekOfYear(DateTime dateTime, CultureInfo cultureInfo, DayOfWeek firstDayOfWeek)
         {
-            // Calendar.GetWeekOfYear has no rule for this, it never returns 0.
+            if (cultureInfo.Calendar is not GregorianCalendar)
+            {
+                return cultureInfo.Calendar.GetWeekOfYear(dateTime, cultureInfo.DateTimeFormat.CalendarWeekRule, firstDayOfWeek);
+            }
+
+            // Calendar.GetWeekOfYear never returns 0.
             var daysSinceFirstDayOfWeek = ((int)dateTime.DayOfWeek - (int)firstDayOfWeek + 7) % 7;
-            return (cultureInfo.Calendar.GetDayOfYear(dateTime) + 6 - daysSinceFirstDayOfWeek) / 7;
+            return (dateTime.DayOfYear + 6 - daysSinceFirstDayOfWeek) / 7;
         }
 
         /// <summary>
@@ -524,6 +529,8 @@ namespace Scriban.Functions
         /// | `"%Y"` |  `"2013"`         | Year of the time
         /// | `"%Z"` |  `"+05:30"`       | Gives Time Zone of the time
         /// | `"%%"` |  `"%"`            | Output the character `%`
+        ///
+        /// For Gregorian calendars, `%U` and `%W` count from the first Sunday and Monday respectively, not the culture's week rule. For example, 2016-01-01 gives `00 00` and 2016-01-05 gives `01 01` (previously `02 02` with invariant culture). Other calendars retain their week rules.
         ///
         /// Note that the format is using a good part of the ruby format ([source](http://apidock.com/ruby/DateTime/strftime))
         /// ```scriban-html
