@@ -21,6 +21,7 @@ namespace Scriban.Functions
     ///
     /// | Name             | Description
     /// |--------------    |-----------------
+    /// | `.kind`          | Indicates whether the time is local (`Local`), UTC (`Utc`) or unspecified (`Unspecified`)
     /// | `.year`          | Gets the year of a date object
     /// | `.month`         | Gets the month of a date object
     /// | `.day`           | Gets the day in the month of a date object
@@ -142,23 +143,23 @@ namespace Scriban.Functions
         /// </summary>
         /// <remarks>
         /// ```scriban-html
-        /// {{ date.now.year }}
+        /// {{ date.now.kind }}
         /// ```
         /// ```html
-        /// 2026
+        /// Local
         /// ```
         /// </remarks>
         public static DateTime Now() => DateTime.Now;
 
         /// <summary>
-        /// Returns a datetime object of the current utc time, including the hour, minutes, seconds and milliseconds in.
+        /// Returns a datetime object of the current UTC time, including the hour, minutes, seconds and milliseconds.
         /// </summary>
         /// <remarks>
         /// ```scriban-html
-        /// {{ date.utc_now.year }}
+        /// {{ date.utc_now.kind }}
         /// ```
         /// ```html
-        /// 2026
+        /// Utc
         /// ```
         /// </remarks>
         public static DateTime UtcNow() => DateTime.UtcNow;
