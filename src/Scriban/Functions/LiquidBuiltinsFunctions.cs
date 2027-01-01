@@ -33,7 +33,30 @@ namespace Scriban.Functions
             // We copy the default scriban objects
             BuiltinFunctions.CopyWritableCloneTo(BuiltinFunctions.Default, this);
             // And we create the liquid alias
+            // Translated filters use the members on the Liquid context's private clones.
+            var math = this["math"] as ScriptObject ?? throw new InvalidOperationException("Missing builtin `math` object.");
+            var str = this["string"] as ScriptObject ?? throw new InvalidOperationException("Missing builtin `string` object.");
+            math.SetValue("round", Default["round"], true);
+            str.SetValue("slice1", Default["slice"], true);
+
             BuiltinFunctions.CopyWritableCloneTo(Default, this);
+        }
+
+        private static double Round(double value, int precision = 0)
+        {
+            if (precision >= 0) return MathFunctions.Round(value, precision);
+            // Beyond the range of a double, every finite input rounds to zero.
+            if (double.IsInfinity(value) || double.IsNaN(value)) return value;
+            if (precision < -308) return 0;
+            var scale = Math.Pow(10, -precision);
+            var rounded = Math.Round(value / scale, MidpointRounding.AwayFromZero);
+            return rounded == 0 ? 0 : rounded * scale;
+        }
+
+        private static string Slice(string? text, int start, int length = 1)
+        {
+            // Liquid rejects a start before the beginning rather than clipping the slice.
+            return text is null || start < -text.Length ? string.Empty : StringFunctions.Slice1(text, start, length);
         }
 
         public static bool TryLiquidToScriban(string liquidBuiltin, out string? target, out string? member)
@@ -141,10 +164,10 @@ namespace Scriban.Functions
                 SetValue("replace", str["replace"], true);
                 SetValue("replace_first", str["replace_first"], true);
                 SetValue("reverse", array["reverse"], true);
-                SetValue("round", math["round"], true);
+                SetValue("round", DynamicCustomFunction.Create(new Func<double, int, double>(Round)), true);
                 SetValue("rstrip", str["rstrip"], true);
                 SetValue("size", objs["size"], true);
-                SetValue("slice", str["slice1"], true); // Special liquid compatible function
+                SetValue("slice", DynamicCustomFunction.Create(new Func<string?, int, int, string>(Slice)), true);
                 SetValue("sort", array["sort"], true);
                 // sort_natural: not supported
                 SetValue("split", str["split"], true);

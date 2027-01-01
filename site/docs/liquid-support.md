@@ -289,6 +289,8 @@ Liquid `capture <variable>`/`endcapture` tags translate to a [`capture <expressi
 
 ### Pipe calls
 
+A minus sign after a filter's colon or comma starts a negative argument. For example, `"Liquid" | slice: -3, 2` returns `ui`. A start before the beginning or a negative length returns an empty string. A negative `round` precision rounds to tens, hundreds, and so on, with ties away from zero: `25 | round: -1` returns `30`. These rules do not change native Scriban syntax.
+
 Liquid pipe call translates to the same [`pipe call`](language.md#89-function-call-expression)
 
 > **liquid**

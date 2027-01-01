@@ -8,3 +8,5 @@
 {% assign x = 10 | times: -2 %}{{ x }}
 {{ 10 | times: 5 - 1 }}
 {{ 5 | plus:(1) - 1 }}
+{{ 15.6 | round: -1 }}|{{ 25 | round: -1 }}|{{ -25 | round: -1 }}|{{ 15 | round: -500 }}
+[{{ "abcdef" | slice: 1, -2 }}][{{ "abcdef" | slice: -7, 3 }}][{{ "abcdef" | slice: -6, 3 }}]
