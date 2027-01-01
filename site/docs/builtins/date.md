@@ -8,6 +8,7 @@ A datetime object represents an instant in time, expressed as a date and time of
 
 | Name             | Description
 |--------------    |-----------------
+| `.kind`          | Indicates whether the time is local (`Local`), UTC (`Utc`) or unspecified (`Unspecified`)
 | `.year`          | Gets the year of a date object
 | `.month`         | Gets the month of a date object
 | `.day`           | Gets the day in the month of a date object
@@ -27,7 +28,7 @@ Other comparison operators(`==`, `!=`, `<=`, `>=`, `<`, `>`) are also working wi
 A `timespan` and also the added to a `datetime` object.
 
 - [`date.now`](#datenow)
-- [`date.utc_now`](#datenow)
+- [`date.utc_now`](#dateutc_now)
 - [`date.add_days`](#dateadd_days)
 - [`date.add_months`](#dateadd_months)
 - [`date.add_years`](#dateadd_years)
@@ -58,13 +59,13 @@ Returns a datetime object of the current local time, including the hour, minutes
 
 #### Examples
 
-> **input** [Try out](/?template=%7B%7B%20date.now.year%20%7D%7D&model=%7B%7D)
+> **input** [Try out](/?template=%7B%7B%20date.now.kind%20%7D%7D&model=%7B%7D)
 ```scriban-html
-{{ "{{" }} date.now.year {{ "}}" }}
+{{ "{{" }} date.now.kind {{ "}}" }}
 ```
 > **output**
 ```html
-2026
+Local
 ```
 
 ### `date.utc_now`
@@ -75,7 +76,7 @@ date.utc_now
 
 #### Description
 
-Returns a datetime object of the current utc time, including the hour, minutes, seconds and milliseconds.
+Returns a datetime object of the current UTC time, including the hour, minutes, seconds and milliseconds.
 
 #### Arguments
 
@@ -86,13 +87,13 @@ Returns a datetime object of the current utc time, including the hour, minutes, 
 
 #### Examples
 
-> **input** [Try out](/?template=%7B%7B%20date.utc_now.year%20%7D%7D&model=%7B%7D)
+> **input** [Try out](/?template=%7B%7B%20date.utc_now.kind%20%7D%7D&model=%7B%7D)
 ```scriban-html
-{{ "{{" }} date.utc_now.year {{ "}}" }}
+{{ "{{" }} date.utc_now.kind {{ "}}" }}
 ```
 > **output**
 ```html
-2026
+Utc
 ```
 
 ### `date.add_days`
