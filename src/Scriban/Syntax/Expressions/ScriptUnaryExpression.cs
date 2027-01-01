@@ -118,7 +118,9 @@ namespace Scriban.Syntax
                         {
                             if (value is int)
                             {
-                                return negate ? -((int)value) : value;
+                                if (!negate) return value;
+                                // The negation of int.MinValue only fits in a long
+                                return (int)value == int.MinValue ? -(long)(int)value : (object)(-(int)value);
                             }
                             else if (value is double)
                             {
@@ -130,7 +132,9 @@ namespace Scriban.Syntax
                             }
                             else if (value is long)
                             {
-                                return negate ? -((long)value) : value;
+                                if (!negate) return value;
+                                // The negation of long.MinValue only fits in a BigInteger
+                                return (long)value == long.MinValue ? -(BigInteger)(long)value : (object)(-(long)value);
                             }
                             else if (value is decimal)
                             {

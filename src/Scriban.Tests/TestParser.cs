@@ -428,6 +428,19 @@ raw
             Assert.DoesNotThrow(() => Template.Parse(text));
         }
 
+        [TestCase("{{ date.now.year }}", false)]
+        [TestCase("{{ date.utc_now.year }}", true)]
+        public void TestCurrentYear(string input, bool utc)
+        {
+            string CurrentYear() => (utc ? DateTime.UtcNow : DateTime.Now).Year.ToString(CultureInfo.InvariantCulture);
+
+            var template = ParseTemplate(input);
+            var before = CurrentYear();
+            var result = template.Render();
+            // The year may change during rendering.
+            Assert.That(result, Is.AnyOf(before, CurrentYear()));
+        }
+
         [Test]
         public void TestDateNow()
         {
