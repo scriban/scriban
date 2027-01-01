@@ -34,6 +34,11 @@ namespace Scriban.Tests
         [TestCase("numbers contains '2'", "n")]
         [TestCase("mixed contains 2", "y")]
         [TestCase("mixed contains 'b'", "y")]
+        [TestCase("mixed contains false", "n")]
+        [TestCase("mixed contains nil", "n")]
+        [TestCase("mixed contains 3", "n")]
+        [TestCase("mixed contains 4", "y")]
+        [TestCase("mixed contains 9007199254740993", "n")]
         [TestCase("'abc' contains 'b'", "y")]
         [TestCase("days contains 'Monday'", "y")]
         public void LiquidContainsLooksForAnItemInAList(string condition, string expected)
@@ -45,11 +50,27 @@ namespace Scriban.Tests
                 numbers = new[] { 1, 2, 3 },
                 longs = new List<long> { 1, 2, 3 },
                 names = new[] { "alice", "bob" },
-                mixed = new object[] { "b", null, false, 2 },
+                mixed = new object?[] { "b", null, false, DateTime.MinValue, 2, 4m, 9007199254740992d },
                 days = new[] { DayOfWeek.Monday },
             });
 
             Assert.That(result, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void LiquidContainsDoesNotExecuteQueries()
+        {
+            var template = Template.ParseLiquid("{% if items contains 'a' %}y{% endif %}");
+            Assert.AreEqual("", template.Render(new { items = new[] { "a" }.AsQueryable() }));
+        }
+
+        [Test]
+        public void LiquidContainsStopsAtMatchAndRespectsLoopLimit()
+        {
+            var context = new LiquidTemplateContext { LoopLimit = 1 };
+            context.PushGlobal(new ScriptObject { ["items"] = new[] { 1, 2 } });
+            Assert.AreEqual("y", Template.ParseLiquid("{% if items contains 1 %}y{% endif %}").Render(context));
+            Assert.Throws<ScriptRuntimeException>(() => Template.ParseLiquid("{% if items contains 2 %}y{% endif %}").Render(context));
         }
 
         private static ScriptPage GetPage(Template template)
