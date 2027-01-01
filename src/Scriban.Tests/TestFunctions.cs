@@ -730,14 +730,25 @@ namespace Scriban.Tests
 
             [TestCase("fa-IR")]
             [TestCase("ar-SA")]
-            public void TestWeekOfYearKeepsNonGregorianRule(string name)
+            [TestCase("en-US")]
+            public void TestWeekOfYearUsesCultureCalendar(string name)
             {
                 var culture = CultureInfo.GetCultureInfo(name);
                 var date = new DateTime(2024, 3, 21);
+                var actual = new DateTimeFunctions().ToString(date, "%U %W", culture);
+
+                // The default calendar for ar-SA varies by platform. In Gregorian 2024,
+                // January 1 was a Monday and January 7 was the first Sunday.
+                if (culture.Calendar is GregorianCalendar)
+                {
+                    Assert.AreEqual("11 12", actual);
+                    return;
+                }
+
                 var rule = culture.DateTimeFormat.CalendarWeekRule;
                 var sunday = culture.Calendar.GetWeekOfYear(date, rule, DayOfWeek.Sunday);
                 var monday = culture.Calendar.GetWeekOfYear(date, rule, DayOfWeek.Monday);
-                Assert.AreEqual($"{sunday:D2} {monday:D2}", new DateTimeFunctions().ToString(date, "%U %W", culture));
+                Assert.AreEqual($"{sunday:D2} {monday:D2}", actual);
             }
 
             [Test]
