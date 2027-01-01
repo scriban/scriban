@@ -673,11 +673,41 @@ namespace Scriban.Tests
         {
             [TestCase("{{ 10000000000 | math.divided_by 2 }}", "5000000000")]
             [TestCase("{{ -10000000000 | math.divided_by 3 }}", "-3333333334")]
-            [TestCase("{{ 10000000000 | math.times 10000000000 | math.divided_by 1 }}", "1E+20")]
-            [TestCase("{{ 5 | math.divided_by 0 }}", "Infinity")]
+            [TestCase("{{ 10000000000 | math.times 10000000000 | math.divided_by 1 }}", "100000000000000000000")]
+            [TestCase("{{ 9007199254740993 | math.divided_by 1 }}", "9007199254740993")]
+            [TestCase("{{ 7 | math.divided_by (-3) }}", "-3")]
             public void TestDividedByResultOutOfIntRange(string script, string expected)
             {
                 TestParser.AssertTemplate(expected, script);
+            }
+
+            [Test]
+            public void DividedByPreservesIntegerTypesAndPrecision()
+            {
+                static object? Divide(object value, object divisor)
+                    => Template.Evaluate("value | math.divided_by divisor", new { value, divisor });
+
+                Assert.That(Divide(5, 2L), Is.TypeOf<int>().And.EqualTo(2));
+                Assert.That(Divide(-5L, 2L), Is.TypeOf<int>().And.EqualTo(-3));
+                Assert.That(Divide(5, 2.0), Is.TypeOf<double>().And.EqualTo(2.5));
+                Assert.That(Divide(5.5, 2L), Is.TypeOf<int>().And.EqualTo(2));
+                Assert.That(Divide(int.MinValue, -1), Is.TypeOf<long>().And.EqualTo(2147483648L));
+                Assert.That(Divide(long.MaxValue, 1), Is.TypeOf<long>().And.EqualTo(long.MaxValue));
+                Assert.That(Divide(long.MinValue, -1), Is.TypeOf<BigInteger>().And.EqualTo(BigInteger.One << 63));
+                Assert.That(Divide(ulong.MaxValue, 2UL), Is.TypeOf<long>().And.EqualTo(long.MaxValue));
+                Assert.That(Divide(BigInteger.One << 101, BigInteger.One << 100), Is.TypeOf<int>().And.EqualTo(2));
+                Assert.AreEqual("9007199254740993", Template.ParseLiquid("{{ n | divided_by: 1 }}").Render(new { n = 9007199254740993L }));
+                Assert.AreEqual(5000000000L, MathFunctions.DividedBy(new TemplateContext(), default, 10000000000d, 2));
+            }
+
+            [TestCase(-5)]
+            [TestCase(0)]
+            [TestCase(5)]
+            public void DividedByZeroPreservesRuntimeConversion(int value)
+            {
+                var expected = (int)System.Math.Floor(value / 0d);
+                Assert.That(Template.Evaluate("value | math.divided_by 0", new { value }), Is.TypeOf<int>().And.EqualTo(expected));
+                Assert.That(Template.Evaluate("value | math.divided_by divisor", new { value, divisor = 0L }), Is.TypeOf<double>());
             }
 
             [Test]

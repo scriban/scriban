@@ -29,6 +29,14 @@ namespace Scriban.Functions
     {
         private const string RandomTagKey = "random";
 
+        /// <summary>Initializes the math functions available to templates.</summary>
+        public MathFunctions()
+        {
+            // Preserve integer inputs before the public double overload can round them.
+            Func<TemplateContext, SourceSpan, object?, object?, object?> divide = DivideValues;
+            SetValue("divided_by", DynamicCustomFunction.Create(null, divide.Method), true);
+        }
+
         /// <summary>
         /// Returns the absolute value of a specified number.
         /// </summary>
@@ -119,9 +127,9 @@ namespace Scriban.Functions
         }
 
         /// <summary>
-        /// Divides the specified value by another value. If the divisor is an integer, the result will
-        /// be floor to and converted back to an integer.
-        /// A result outside the 64-bit integer range, such as a division by zero, stays a floating-point number.
+        /// Divides the specified value by another value. A nonzero integer divisor rounds the result down.
+        /// For integer inputs, templates divide exactly and return an `int`, `long`, or `BigInteger` as needed.
+        /// For example, `9007199254740993 | math.divided_by 1` stays `9007199254740993`.
         /// </summary>
         /// <param name="context">The template context</param>
         /// <param name="span">The source span</param>
@@ -142,9 +150,14 @@ namespace Scriban.Functions
         {
             var result = ScriptBinaryExpression.Evaluate(context, span, ScriptBinaryOperator.Divide, value, divisor);
 
-            // If the divisor is an integer, return a an integer
-            if (divisor is int && result is double quotient)
+            if (result is double quotient && TryGetInteger(divisor, out var integer))
             {
+                // Preserve the existing runtime conversion for an int zero divisor.
+                if (integer.IsZero || double.IsNaN(quotient) || double.IsInfinity(quotient))
+                {
+                    if (divisor is int) return (int)Math.Floor(quotient);
+                    return result;
+                }
                 var floor = Math.Floor(quotient);
                 if (floor >= int.MinValue && floor <= int.MaxValue)
                 {
@@ -157,6 +170,44 @@ namespace Scriban.Functions
                 }
             }
             return result;
+        }
+
+        private static object? DivideValues(TemplateContext context, SourceSpan span, object? value, object? divisor)
+        {
+            // DivRem truncates towards zero. Floor also rounds down negative fractions.
+            if (value is int a && divisor is int b && b != 0)
+            {
+                // Widen before dividing so int.MinValue / -1 cannot overflow.
+                var quotient = Math.DivRem((long)a, b, out var remainder);
+                if (remainder != 0 && (a < 0) != (b < 0)) quotient--;
+                return ScriptBinaryExpression.FitToBestInteger(quotient);
+            }
+            if (TryGetInteger(divisor, out var right) && !right.IsZero && TryGetInteger(value, out var left))
+            {
+                context.CheckAbort();
+                var quotient = BigInteger.DivRem(left, right, out var remainder);
+                if (!remainder.IsZero && left.Sign != right.Sign) quotient--;
+                return ScriptBinaryExpression.FitToBestInteger(quotient);
+            }
+
+            return DividedBy(context, span, context.ToObject<double>(span, value), divisor);
+        }
+
+        private static bool TryGetInteger(object? value, out BigInteger integer)
+        {
+            switch (value)
+            {
+                case BigInteger big: integer = big; return true;
+                case ulong unsigned: integer = unsigned; return true;
+                case int number: integer = number; return true;
+                case long number: integer = number; return true;
+                case sbyte or byte or short or ushort or uint:
+                    integer = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+                    return true;
+                default:
+                    integer = default;
+                    return false;
+            }
         }
 
         /// <summary>
