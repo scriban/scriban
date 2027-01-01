@@ -55,7 +55,8 @@ namespace Scriban.Functions
 
             if (value is int)
             {
-                return Math.Abs((int) value);
+                // The absolute value of int.MinValue only fits in a long
+                return (int)value == int.MinValue ? Math.Abs((long)(int)value) : (object)Math.Abs((int) value);
             }
             if (value is float)
             {
@@ -75,7 +76,12 @@ namespace Scriban.Functions
             }
             if (value is long)
             {
-                return Math.Abs((long)value);
+                // The absolute value of long.MinValue only fits in a BigInteger
+                return (long)value == long.MinValue ? BigInteger.Abs((long)value) : (object)Math.Abs((long)value);
+            }
+            if (value is BigInteger)
+            {
+                return BigInteger.Abs((BigInteger)value);
             }
             if (value is decimal)
             {
