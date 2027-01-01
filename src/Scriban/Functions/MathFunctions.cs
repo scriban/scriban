@@ -467,6 +467,56 @@ namespace Scriban.Functions
         }
 
         /// <summary>
+        /// Rounds a decimal up to an integer without converting it to a double.
+        /// </summary>
+        /// <param name="value">The decimal value to round.</param>
+        /// <returns>The smallest integer greater than or equal to the value, as a decimal.</returns>
+        /// <remarks>
+        /// ```scriban-html
+        /// {{ 12345678901234567.1m | math.ceil_decimal }}
+        /// ```
+        /// ```html
+        /// 12345678901234568
+        /// ```
+        /// </remarks>
+        public static decimal CeilDecimal(decimal value) => Math.Ceiling(value);
+
+        /// <summary>
+        /// Rounds a decimal down to an integer without converting it to a double.
+        /// </summary>
+        /// <param name="value">The decimal value to round.</param>
+        /// <returns>The largest integer less than or equal to the value, as a decimal.</returns>
+        /// <remarks>
+        /// ```scriban-html
+        /// {{ 12345678901234567.8m | math.floor_decimal }}
+        /// ```
+        /// ```html
+        /// 12345678901234567
+        /// ```
+        /// </remarks>
+        public static decimal FloorDecimal(decimal value) => Math.Floor(value);
+
+        /// <summary>
+        /// Rounds a decimal to the specified number of fractional digits, with ties to even.
+        /// Unlike `math.round`, both the calculation and the result use decimal precision.
+        /// </summary>
+        /// <param name="value">The decimal value to round.</param>
+        /// <param name="precision">The number of fractional digits, from 0 to 28. Defaults to 0.</param>
+        /// <returns>The rounded decimal.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The precision is outside 0 to 28.</exception>
+        /// <remarks>
+        /// ```scriban-html
+        /// {{ 1.015m | math.round_decimal 2 }}
+        /// {{ 1234567890123456.785m | math.round_decimal 2 }}
+        /// ```
+        /// ```html
+        /// 1.02
+        /// 1234567890123456.78
+        /// ```
+        /// </remarks>
+        public static decimal RoundDecimal(decimal value, int precision = 0) => Math.Round(value, precision);
+
+        /// <summary>
         /// Performs the multiplication of the input value with the `with` value
         /// </summary>
         /// <param name="context">The template context</param>

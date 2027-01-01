@@ -1,5 +1,5 @@
 // ----------------------------------------------------------------------------------
-// This file was automatically generated - 12/20/2026 09:13:17 by Scriban.DelegateCodeGen
+// This file was automatically generated - 01/01/2027 14:56:02 by Scriban.DelegateCodeGen
 // DOT NOT EDIT THIS FILE MANUALLY
 // ----------------------------------------------------------------------------------
 
@@ -44,6 +44,9 @@ namespace Scriban.Runtime
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.DateTimeFunctions).GetMethod(nameof(Scriban.Functions.DateTimeFunctions.AddMilliseconds), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(DateTime), typeof(double) }, null), method => new FunctionDateTime_DateTime_double(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.DateTimeFunctions).GetMethod(nameof(Scriban.Functions.DateTimeFunctions.AddMonths), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(DateTime), typeof(int) }, null), method => new FunctionDateTime_DateTime_int(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.DateTimeFunctions).GetMethod(nameof(Scriban.Functions.DateTimeFunctions.AddYears), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(DateTime), typeof(int) }, null), method => new FunctionDateTime_DateTime_int(method));
+            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.CeilDecimal), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(Decimal) }, null), method => new FunctionDecimal_Decimal(method));
+            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.FloorDecimal), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(Decimal) }, null), method => new FunctionDecimal_Decimal(method));
+            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.RoundDecimal), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(Decimal), typeof(int) }, null), method => new FunctionDecimal_Decimal_int___Opt(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Ceil), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(double) }, null), method => new Functiondouble_double(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Floor), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(double) }, null), method => new Functiondouble_double(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Round), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(double), typeof(int) }, null), method => new Functiondouble_double_int___Opt(method));
@@ -382,6 +385,53 @@ namespace Scriban.Runtime
             {
                 var callerSpan = callerContext?.Span ?? context.CurrentSpan;
                 var arg0 = ConvertStructArgument<DateTime>(context, callerSpan, arguments[0], 0);
+                var arg1 = ConvertStructArgument<int>(context, callerSpan, arguments[1], 1);
+
+                return _delegate(arg0, arg1);
+            }
+        }
+
+        /// <summary>
+        /// Optimized custom function for: Decimal (Decimal)
+        /// </summary>
+        private partial class FunctionDecimal_Decimal : DynamicCustomFunction
+        {
+            private delegate Decimal InternalDelegate(Decimal arg0);
+
+            private readonly InternalDelegate _delegate;
+
+            public FunctionDecimal_Decimal(MethodInfo method) : base(method)
+            {
+                _delegate = (InternalDelegate)method.CreateDelegate(typeof(InternalDelegate));
+            }
+
+            public override object? Invoke(TemplateContext context, ScriptNode? callerContext, ScriptArray arguments, ScriptBlockStatement? blockStatement)
+            {
+                var callerSpan = callerContext?.Span ?? context.CurrentSpan;
+                var arg0 = ConvertStructArgument<Decimal>(context, callerSpan, arguments[0], 0);
+
+                return _delegate(arg0);
+            }
+        }
+
+        /// <summary>
+        /// Optimized custom function for: Decimal (Decimal, int = ...)
+        /// </summary>
+        private partial class FunctionDecimal_Decimal_int___Opt : DynamicCustomFunction
+        {
+            private delegate Decimal InternalDelegate(Decimal arg0, int arg1);
+
+            private readonly InternalDelegate _delegate;
+
+            public FunctionDecimal_Decimal_int___Opt(MethodInfo method) : base(method)
+            {
+                _delegate = (InternalDelegate)method.CreateDelegate(typeof(InternalDelegate));
+            }
+
+            public override object? Invoke(TemplateContext context, ScriptNode? callerContext, ScriptArray arguments, ScriptBlockStatement? blockStatement)
+            {
+                var callerSpan = callerContext?.Span ?? context.CurrentSpan;
+                var arg0 = ConvertStructArgument<Decimal>(context, callerSpan, arguments[0], 0);
                 var arg1 = ConvertStructArgument<int>(context, callerSpan, arguments[1], 1);
 
                 return _delegate(arg0, arg1);

@@ -16,6 +16,9 @@ Math functions available through the object 'math' in scriban.
 - [`math.modulo`](#mathmodulo)
 - [`math.plus`](#mathplus)
 - [`math.round`](#mathround)
+- [`math.ceil_decimal`](#mathceil_decimal)
+- [`math.floor_decimal`](#mathfloor_decimal)
+- [`math.round_decimal`](#mathround_decimal)
 - [`math.times`](#mathtimes)
 - [`math.uuid`](#mathuuid)
 - [`math.random`](#mathrandom)
@@ -333,6 +336,101 @@ A value rounded to the nearest integer or to the specified number of fractional 
 5
 4
 4.56
+```
+
+### `math.ceil_decimal`
+
+```
+math.ceil_decimal <value>
+```
+
+#### Description
+
+Rounds a decimal up to an integer without converting it to a double.
+
+#### Arguments
+
+- `value`: The decimal value to round.
+
+#### Returns
+
+The smallest integer greater than or equal to the value, as a decimal.
+
+#### Examples
+
+> **input** [Try out](/?template=%7B%7B%2012345678901234567.1m%20%7C%20math.ceil_decimal%20%7D%7D&model=%7B%7D)
+```scriban-html
+{{ "{{" }} 12345678901234567.1m | math.ceil_decimal {{ "}}" }}
+```
+> **output**
+```html
+12345678901234568
+```
+
+### `math.floor_decimal`
+
+```
+math.floor_decimal <value>
+```
+
+#### Description
+
+Rounds a decimal down to an integer without converting it to a double.
+
+#### Arguments
+
+- `value`: The decimal value to round.
+
+#### Returns
+
+The largest integer less than or equal to the value, as a decimal.
+
+#### Examples
+
+> **input** [Try out](/?template=%7B%7B%2012345678901234567.8m%20%7C%20math.floor_decimal%20%7D%7D&model=%7B%7D)
+```scriban-html
+{{ "{{" }} 12345678901234567.8m | math.floor_decimal {{ "}}" }}
+```
+> **output**
+```html
+12345678901234567
+```
+
+### `math.round_decimal`
+
+```
+math.round_decimal <value> <precision: 0>?
+```
+
+#### Description
+
+Rounds a decimal to the specified number of fractional digits, with ties to even.
+Unlike `math.round`, both the calculation and the result use decimal precision.
+
+#### Arguments
+
+- `value`: The decimal value to round.
+- `precision`: The number of fractional digits, from 0 to 28. Defaults to 0.
+
+#### Returns
+
+The rounded decimal.
+
+#### Exceptions
+
+- `System.ArgumentOutOfRangeException`: The precision is outside 0 to 28.
+
+#### Examples
+
+> **input** [Try out](/?template=%7B%7B%201.015m%20%7C%20math.round_decimal%202%20%7D%7D%0A%7B%7B%201234567890123456.785m%20%7C%20math.round_decimal%202%20%7D%7D&model=%7B%7D)
+```scriban-html
+{{ "{{" }} 1.015m | math.round_decimal 2 {{ "}}" }}
+{{ "{{" }} 1234567890123456.785m | math.round_decimal 2 {{ "}}" }}
+```
+> **output**
+```html
+1.02
+1234567890123456.78
 ```
 
 ### `math.times`
