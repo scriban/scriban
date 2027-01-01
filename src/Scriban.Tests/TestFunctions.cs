@@ -454,6 +454,18 @@ namespace Scriban.Tests
                 Assert.That(Render("{{ null | string.base64_decode }}"), Is.EqualTo(StringFunctions.Base64Decode(null)));
             }
 
+            [TestCase("2147483648", "{{ x = -2147483647 - 1; x | math.abs }}")]
+            [TestCase("9223372036854775808", "{{ x = -9223372036854775807 - 1; x | math.abs }}")]
+            [TestCase("15442450941000000000", "{{ -15442450941000000000 | math.abs }}")]
+            [TestCase("15442450941000000000", "{{ 15442450941000000000 | math.abs }}")]
+            [TestCase("2147483648", "{{ x = -2147483647 - 1; -x }}")]
+            [TestCase("9223372036854775808", "{{ x = -9223372036854775807 - 1; -x }}")]
+            [TestCase("-2147483647", "{{ x = 2147483647; -x }}")]
+            public void TestNegateAndAbsOfLargeIntegers(string expected, string script)
+            {
+                TestParser.AssertTemplate(expected, script);
+            }
+
             [Test]
             public void TestNullFriendlyBuiltinStringArgumentsDoNotRejectNull()
             {
