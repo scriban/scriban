@@ -96,7 +96,7 @@ namespace Scriban.Functions
             { 'u', ((dateTime, cultureInfo) => ((dateTime.DayOfWeek == DayOfWeek.Sunday) ? 7 : (int) dateTime.DayOfWeek).ToString(cultureInfo), null) },
             { 'U', ((dateTime, cultureInfo) => cultureInfo.Calendar.GetWeekOfYear(dateTime, cultureInfo.DateTimeFormat.CalendarWeekRule, DayOfWeek.Sunday).ToString("D2", cultureInfo), null) },
             { 'v', ((dateTime, cultureInfo) => string.Format(CultureInfo.InvariantCulture, "{0,2}-{1}-{2:D4}", dateTime.Day, dateTime.ToString("MMM", CultureInfo.InvariantCulture).ToUpper(), dateTime.Year), null) },
-            { 'V', ((dateTime, cultureInfo) => cultureInfo.Calendar.GetWeekOfYear(dateTime, CalendarWeekRule.FirstFourDayWeek, DayOfWeek.Monday).ToString("D2", cultureInfo), null) },
+            { 'V', ((dateTime, cultureInfo) => GetIsoWeekOfYear(dateTime, cultureInfo.Calendar).ToString("D2", cultureInfo), null) },
             { 'W', ((dateTime, cultureInfo) => cultureInfo.Calendar.GetWeekOfYear(dateTime, cultureInfo.DateTimeFormat.CalendarWeekRule, DayOfWeek.Monday).ToString("D2", cultureInfo), null) },
             { 'w', ((dateTime, cultureInfo) => ((int) dateTime.DayOfWeek).ToString(cultureInfo), null) },
             { 'x', ((dateTime, cultureInfo) => dateTime.ToString("d", cultureInfo), "d") },
@@ -504,7 +504,7 @@ namespace Scriban.Functions
         /// | `"%u"` |  `"4"`            | Day of week of the time (from 1 for Monday to 7 for Sunday)
         /// | `"%U"` |  `"36"`           | Week number of the current year, starting with the first Sunday as the first day of the first week (00..53)
         /// | `"%v"` |  `"12-SEP-2013"`  | VMS date (%e-%b-%Y) (culture invariant)
-        /// | `"%V"` |  `"37"`           | Week number of the current year according to ISO 8601 (01..53)
+        /// | `"%V"` |  `"37"`           | ISO 8601 week (01..53) for Gregorian calendars: a week belongs to the year of its Thursday, so 2024-12-30 is week 01. Other calendars retain their Monday-based first-four-day week rule.
         /// | `"%W"` |  `"36"`           | Week number of the current year, starting with the first Monday as the first day of the first week (00..53)
         /// | `"%w"` |  `"4"`            | Day of week of the time (from 0 for Sunday to 6 for Saturday)
         /// | `"%x"` |                   | Preferred representation for the date alone, no time
@@ -560,6 +560,20 @@ namespace Scriban.Functions
                 _toStringLimit = previousLimit;
                 _toStringContext = previousContext;
             }
+        }
+
+        private static int GetIsoWeekOfYear(DateTime dateTime, Calendar calendar)
+        {
+            if (calendar is not GregorianCalendar)
+            {
+                return calendar.GetWeekOfYear(dateTime, CalendarWeekRule.FirstFourDayWeek, DayOfWeek.Monday);
+            }
+
+            // An ISO 8601 week belongs to the year that contains its Thursday.
+            // Calendar.GetWeekOfYear returns 53 for the last days of December that are already in week 1.
+            var daysSinceMonday = ((int)dateTime.DayOfWeek + 6) % 7;
+            var thursday = dateTime.AddDays(3 - daysSinceMonday);
+            return (thursday.DayOfYear - 1) / 7 + 1;
         }
 
         private static string FormatDateTime(DateTime datetime, string pattern, CultureInfo culture, int limitToString, TemplateContext? context = null)

@@ -417,7 +417,7 @@ Suppose that `date.now` would return the date `2013-09-12 22:49:27 +0530`, the f
 | `"%u"` |  `"4"`            | Day of week of the time (from 1 for Monday to 7 for Sunday)
 | `"%U"` |  `"36"`           | Week number of the current year, starting with the first Sunday as the first day of the first week (00..53)
 | `"%v"` |  `"12-SEP-2013"`  | VMS date (%e-%b-%Y) (culture invariant)
-| `"%V"` |  `"37"`           | Week number of the current year according to ISO 8601 (01..53)
+| `"%V"` |  `"37"`           | ISO 8601 week (01..53) for Gregorian calendars: a week belongs to the year of its Thursday, so 2024-12-30 is week 01. Other calendars retain their Monday-based first-four-day week rule.
 | `"%W"` |  `"36"`           | Week number of the current year, starting with the first Monday as the first day of the first week (00..53)
 | `"%w"` |  `"4"`            | Day of week of the time (from 0 for Sunday to 6 for Saturday)
 | `"%x"` |                   | Preferred representation for the date alone, no time
