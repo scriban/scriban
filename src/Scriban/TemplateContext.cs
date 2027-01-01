@@ -436,6 +436,17 @@ namespace Scriban
 
         internal Dictionary<object, object> BuiltinState { get; } = new Dictionary<object, object>();
 
+        private Dictionary<string, long>? _liquidCounters;
+
+        internal static long LiquidCounter(TemplateContext context, string name, bool decrement)
+        {
+            var counters = context._liquidCounters ??= new Dictionary<string, long>(StringComparer.Ordinal);
+            counters.TryGetValue(name, out var current);
+            var next = decrement ? current - 1 : current + 1;
+            counters[name] = next;
+            return decrement ? next : current;
+        }
+
         /// <summary>
         /// Store the current stack of pipe arguments used by <see cref="ScriptPipeCall"/> and <see cref="ScriptFunctionCall"/>
         /// </summary>
@@ -1186,6 +1197,7 @@ namespace Scriban
             _memberAccessors.Clear();
             _listAccessors.Clear();
             BuiltinState.Clear();
+            _liquidCounters = null;
             ResetOutputLimitTracking();
         }
 

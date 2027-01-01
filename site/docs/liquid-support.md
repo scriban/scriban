@@ -20,6 +20,7 @@ Scriban supports all the [core liquid syntax](https://shopify.github.io/liquid/)
   - [<code>for</code> tag](#for-tag)
   - [<code>tablerow</code> tag](#tablerow-tag)
   - [<code>capture</code> tag](#capture-tag)
+  - [<code>increment</code> and <code>decrement</code> tags](#increment-and-decrement-tags)
   - [Pipe calls](#pipe-calls)
 - [Supported filters](#supported-filters)
 - [Converting <code>liquid</code> to <code>scriban</code> using <code>liquid2scriban</code>](#converting-liquid-to-scriban-using-liquid2scriban)
@@ -287,6 +288,26 @@ Liquid `capture <variable>`/`endcapture` tags translate to a [`capture <expressi
 {{ "{{" }}- end -{{ "}}" }}
 {{ "{{" }} variable {{ "}}" }}
 ```
+
+
+### `increment` and `decrement` tags
+
+`increment` prints the current count before adding one. `decrement` subtracts one before printing. Both tags use the same named counter, initially zero.
+
+> **liquid**
+```liquid
+{% increment variable %}
+{% decrement variable %}
+```
+
+> **scriban**
+```scriban
+{{ "{{" }} object.liquid_counter "variable" false {{ "}}" }}
+{{ "{{" }} object.liquid_counter "variable" true {{ "}}" }}
+```
+
+> [!NOTE]
+> Counters belong to the template context and are cleared by `Reset()`. Reading the name returns the counter unless an ordinary variable (including `assign` or `capture`) shadows it. Counter tags never overwrite those variables.
 
 
 ### Pipe calls

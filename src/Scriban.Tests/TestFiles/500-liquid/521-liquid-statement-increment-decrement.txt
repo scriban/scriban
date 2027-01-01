@@ -1,0 +1,6 @@
+{% increment a %} {% increment a %} {% increment a %} then {{ a }}
+{% decrement b %} {% decrement b %} {% decrement b %} then {{ b }}
+{% increment c %} {% increment c %} {% decrement c %} then {{ c }}
+{% for i in (1..4) -%}
+{{ i }}:{% if i != 2 %}{% increment d %}{% endif %}
+{% endfor -%}

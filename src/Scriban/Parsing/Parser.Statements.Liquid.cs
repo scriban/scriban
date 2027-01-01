@@ -372,19 +372,27 @@ namespace Scriban.Parsing
 
         private ScriptStatement ParseLiquidIncDecStatement(bool isDec)
         {
-            var incdecStatement = Open<ScriptExpressionStatement>();
+            var statement = Open<ScriptExpressionStatement>();
+            var call = Open<ScriptFunctionCall>();
+            var span = CurrentSpan;
             NextToken(); // skip increment/decrement keyword
 
-            var binaryExpression = Open<ScriptBinaryExpression>();
-            binaryExpression.Left = ExpectAndParseVariable(incdecStatement);
-            binaryExpression.Right = new ScriptLiteral() {Span = binaryExpression.Span, Value = 1};
-            binaryExpression.Operator = isDec ? ScriptBinaryOperator.Subtract : ScriptBinaryOperator.Add;
+            // Pass the name, never the assigned or captured value, including after ToText().
+            call.Target = new ScriptMemberExpression
+            {
+                Span = span,
+                Target = new ScriptVariableGlobal("object") { Span = span },
+                Member = new ScriptVariableGlobal("liquid_counter") { Span = span }
+            };
+            var variable = ExpectAndParseVariable(statement);
+            if (variable is not null)
+            {
+                call.Arguments.Add(new ScriptLiteral(variable.Name) { Span = variable.Span });
+                call.Arguments.Add(new ScriptLiteral(isDec) { Span = span });
+            }
+            statement.Expression = Close(call);
             ExpectEndOfStatement();
-
-            incdecStatement.Expression = binaryExpression;
-
-            Close(binaryExpression);
-            return Close(incdecStatement);
+            return Close(statement);
         }
 
         private ScriptStatement ParseLiquidIncludeStatement()

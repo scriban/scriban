@@ -121,6 +121,7 @@ List of all the builtin <object> functions:
  has_value
  keys
  kind
+ liquid_counter
  size
  to_json
  typeof
