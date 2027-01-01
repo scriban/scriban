@@ -90,8 +90,9 @@ math.divided_by <value> <divisor>
 
 #### Description
 
-Divides the specified value by another value. If the divisor is an integer, the result will
-be floor to and converted back to an integer.
+Divides the specified value by another value. A nonzero integer divisor rounds the result down.
+For integer inputs, templates divide exactly and return an `int`, `long`, or `BigInteger` as needed.
+For example, `9007199254740993 | math.divided_by 1` stays `9007199254740993`.
 
 #### Arguments
 

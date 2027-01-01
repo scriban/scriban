@@ -766,13 +766,13 @@ namespace Scriban.Syntax
             return value;
         }
 
-        private static object FitToBestInteger(long longValue)
+        internal static object FitToBestInteger(long longValue)
         {
             if (longValue >= int.MinValue && longValue <= int.MaxValue) return (int)longValue;
             return longValue;
         }
 
-        private static object FitToBestInteger(BigInteger bigInt)
+        internal static object FitToBestInteger(BigInteger bigInt)
         {
             if (bigInt >= int.MinValue && bigInt <= int.MaxValue) return (int)bigInt;
             if (bigInt >= long.MinValue && bigInt <= long.MaxValue) return (long)bigInt;
