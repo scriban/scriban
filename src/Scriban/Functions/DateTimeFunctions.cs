@@ -332,7 +332,7 @@ namespace Scriban.Functions
             _ => format,
         };
 
-        private static DateTime? ParseDateTime(TemplateContext context, string? text, string? pattern = null, string? culture = null)
+        private static DateTime? ParseDateTime(TemplateContext context, string? text, string? pattern = null, string? culture = null, bool liquid = false)
         {
             if (text is null || text.Length == 0)
             {
@@ -367,13 +367,16 @@ namespace Scriban.Functions
                 {
                     if (DateTimeOffset.TryParse(text, inputCulture, dateTimeStyle, out var dateTimeOffset))
                     {
-                        result = dateTimeOffset.LocalDateTime;
+                        return dateTimeOffset.LocalDateTime;
                     }
                 }
-                else
+                else if (DateTime.TryParse(text, inputCulture, dateTimeStyle, out result))
                 {
-                    DateTime.TryParse(text, inputCulture, dateTimeStyle, out result);
+                    return result;
                 }
+
+                // Native date.parse returns the default date on failure; Liquid preserves its input.
+                if (liquid) return null;
             }
             return result;
         }
@@ -619,13 +622,27 @@ namespace Scriban.Functions
                     var text = context.ObjectToString(arguments[0]);
                     return text is null ? null : ParseDateTime(context, text);
                 case 2 when context.IsLiquid:
-                    // The liquid `date` filter takes the output format.
-                    // A DateTime is used as is: converting it to a string with `date.format` would lose its time.
-                    var date = arguments[0] as DateTime? ?? ParseDateTime(context, context.ObjectToString(arguments[0]));
-                    return ToString(context, date, context.ObjectToString(arguments[1]) ?? Format, context.CurrentCulture);
+                    return LiquidDate(context, arguments[0], context.ObjectToString(arguments[1]));
                 default:
                     throw new ScriptRuntimeException(callerSpan, $"Invalid number of parameters `{arguments.Count}` for `date` object/function.");
             }
+        }
+
+        internal string? LiquidDate(TemplateContext context, object? text, string? output_pattern = null, string? output_culture = null, string? input_pattern = null, string? input_culture = null)
+        {
+            // Retain the extra arguments accepted by translated date.parse_to_string calls.
+            if (output_culture is not null || input_pattern is not null || input_culture is not null)
+            {
+                return ParseToString(context, context.ObjectToString(text), output_pattern, output_culture, input_pattern, input_culture);
+            }
+
+            if (text is null || output_pattern is null || output_pattern.Length == 0) return context.ObjectToString(text);
+
+            // Formatting a DateTime as text before parsing it would discard the time.
+            if (text is DateTime date) return ToString(context, date, output_pattern, context.CurrentCulture);
+            var input = context.ObjectToString(text);
+            var parsed = input is "now" or "today" ? Now() : ParseDateTime(context, input, liquid: true);
+            return parsed is null ? input : ToString(context, parsed, output_pattern, context.CurrentCulture);
         }
 
         public int RequiredParameterCount => 0;

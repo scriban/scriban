@@ -731,13 +731,31 @@ namespace Scriban.Tests
             [TestCase("{% assign day = d | date: '%A' %}{{ day | upcase }}", "MONDAY")]
             [TestCase("[{{ missing | date: '%Y' }}]", "[]")]
             [TestCase("{{ d | date: missing }}", "14 Mar 2016")]
-            public void TestLiquidDateWithFormat(string input, string expected)
+            [TestCase("{{ 'not a date' | date: '%Y' }}", "not a date")]
+            [TestCase("{{ '2024-01-02' | date: '' }}", "2024-01-02")]
+            [TestCase("{{ '0001-01-01' | date: '%Y' }}", "0001")]
+            public async System.Threading.Tasks.Task TestLiquidDateWithFormat(string input, string expected)
             {
-                var template = Template.ParseLiquid(input);
                 var model = new { d = new DateTime(2016, 3, 14, 21, 22, 23) };
+                foreach (var convert in new[] { false, true })
+                {
+                    var template = Template.ParseLiquid(input, parserOptions: new ParserOptions { LiquidFunctionsToScriban = convert });
+                    Assert.AreEqual(expected, template.Render(model));
+                    Assert.AreEqual(expected, await template.RenderAsync(model));
+                }
+            }
 
-                Assert.AreEqual(expected, template.Render(model));
-                Assert.AreEqual(expected, template.RenderAsync(model).Result);
+            [TestCase(false)]
+            [TestCase(true)]
+            public void LiquidCurrentDate(bool convert)
+            {
+                var template = Template.ParseLiquid("{{ 'now' | date: '%Y-%m-%d' }}|{{ 'today' | date: '%Y-%m-%d' }}",
+                    parserOptions: new ParserOptions { LiquidFunctionsToScriban = convert });
+                var before = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                var result = template.Render().Split('|');
+                var after = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                Assert.That(result, Has.Length.EqualTo(2));
+                foreach (var day in result) Assert.That(day, Is.AnyOf(before, after));
             }
 
             [Test]
@@ -745,6 +763,7 @@ namespace Scriban.Tests
             {
                 Assert.AreEqual("14 Mar 2016", Template.ParseLiquid("{{ 'March 14, 2016' | date }}").Render());
                 Assert.AreEqual("%d %b %Y", Template.ParseLiquid("{{ date.format }}").Render());
+                TestParser.AssertTemplate("0001", "{{ date.parse 'not a date' | date.to_string '%Y' }}");
             }
 
             [Test]

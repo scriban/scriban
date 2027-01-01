@@ -313,6 +313,8 @@ The translation is performed by the [TryLiquidToScriban](https://github.com/lune
 
 This translation can be disabled by setting the `ParserOptions.LiquidFunctionsToScriban` to `false`
 
+The `date` filter formats a `DateTime` without dropping its time. `now` and `today` use the current local time. With an empty format or unparseable text it returns the input unchanged. The native `date.parse` fallback is unchanged.
+
 
 ## Converting `liquid` to `scriban` using `liquid2scriban`
 
