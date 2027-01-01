@@ -342,6 +342,12 @@ namespace Scriban
                 }
             }
 
+            // Liquid counters are visible only when no ordinary variable shadows them.
+            if (!found && _liquidCounters is not null && _liquidCounters.TryGetValue(variable.Name, out var counter))
+            {
+                return counter;
+            }
+
             CheckVariableFound(variable, found);
             return value;
         }

@@ -64,7 +64,9 @@ namespace Scriban.Functions
                 SetValue(DateTimeFunctions.DateVariable.Name, Freeze(new DateTimeFunctions()), true);
                 SetValue("html", Freeze(new HtmlFunctions()), true);
                 SetValue("math", Freeze(new MathFunctions()), true);
-                SetValue("object", Freeze(new ObjectFunctions()), true);
+                var objects = new ObjectFunctions();
+                objects.SetValue("liquid_counter", DynamicCustomFunction.Create(new System.Func<TemplateContext, string, bool, long>(TemplateContext.LiquidCounter)), true);
+                SetValue("object", Freeze(objects), true);
                 SetValue("regex", Freeze(new RegexFunctions()), true);
                 SetValue("string", Freeze(new StringFunctions()), true);
                 SetValue("timespan", Freeze(new TimeSpanFunctions()), true);

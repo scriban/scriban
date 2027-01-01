@@ -290,7 +290,7 @@ Liquid `capture <variable>`/`endcapture` tags translate to a [`capture <expressi
 
 ### `increment` and `decrement` tags
 
-Liquid `increment <variable>` and `decrement <variable>` tags translate to an assignment that starts the counter at 0, and an increment or decrement of the variable
+`increment` prints the current count before adding one. `decrement` subtracts one before printing. Both tags use the same named counter, initially zero.
 
 > **liquid**
 ```liquid
@@ -300,12 +300,12 @@ Liquid `increment <variable>` and `decrement <variable>` tags translate to an as
 
 > **scriban**
 ```scriban
-{{ "{{" }} variable = variable ?? 0; variable++ {{ "}}" }}
-{{ "{{" }} variable = variable ?? 0; --variable {{ "}}" }}
+{{ "{{" }} object.liquid_counter "variable" false {{ "}}" }}
+{{ "{{" }} object.liquid_counter "variable" true {{ "}}" }}
 ```
 
 > [!NOTE]
-> In liquid, a counter is independent of a variable of the same name created with `assign` or `capture`. In Scriban they are the same variable.
+> Counters belong to the template context and are cleared by `Reset()`. Reading the name returns the counter unless an ordinary variable (including `assign` or `capture`) shadows it. Counter tags never overwrite those variables.
 
 
 ### Pipe calls
