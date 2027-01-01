@@ -27,10 +27,23 @@ public class TestDateWeekNumber
         Assert.AreEqual(expected, RenderWeek(Parse(date), CultureInfo.InvariantCulture));
     }
 
-    [Test]
-    public void IsoWeekNumberIgnoresTheCalendarOfTheCulture()
+    [TestCase("fa-IR", "2024-12-30")]
+    [TestCase("ar-SA", "2024-06-10")]
+    public void KeepsNonGregorianCalendarWeeks(string name, string date)
     {
-        Assert.AreEqual("01", RenderWeek(Parse("2024-12-30"), CultureInfo.GetCultureInfo("fa-IR")));
+        var culture = CultureInfo.GetCultureInfo(name);
+        var value = Parse(date);
+        var week = culture.Calendar.GetWeekOfYear(value, CalendarWeekRule.FirstFourDayWeek, DayOfWeek.Monday);
+        Assert.AreEqual(week.ToString("D2", culture), RenderWeek(value, culture));
+    }
+
+    [TestCase("en-US")]
+    [TestCase("de-DE")]
+    public void GregorianWeeksUseIsoYear(string name)
+    {
+        var culture = CultureInfo.GetCultureInfo(name);
+        Assert.AreEqual("01", RenderWeek(Parse("2024-12-30"), culture));
+        Assert.AreEqual("53", RenderWeek(Parse("2021-01-01"), culture));
     }
 
     [Test]
