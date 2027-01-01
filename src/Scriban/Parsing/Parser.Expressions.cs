@@ -116,8 +116,13 @@ namespace Scriban.Parsing
             {
                 ScriptFunctionCall? functionCall = null;
 
+                // In liquid, a `-` right after a `:` or `,` is the sign of an argument and not a subtraction
+                bool isStartOfNegativeLiquidArgument = false;
+
                 parseExpression:
                 expressionCount++;
+                bool isNegativeLiquidArgument = isStartOfNegativeLiquidArgument;
+                isStartOfNegativeLiquidArgument = false;
 
                 // Allow custom parsing for a first pre-expression
                 ScriptExpression? leftOperand = null;
@@ -133,6 +138,7 @@ namespace Scriban.Parsing
                         if (_isLiquid && parentNode is ScriptPipeCall && Current.Type == TokenType.Colon)
                         {
                             NextToken();
+                            isStartOfNegativeLiquidArgument = Current.Type == TokenType.Minus;
                         }
 
                         // Special handle of the $$ block delegate variable
@@ -199,6 +205,11 @@ namespace Scriban.Parsing
                         if (IsStartingAsUnaryExpression())
                         {
                             leftOperand = ParseUnaryExpression(mode);
+                            if (isNegativeLiquidArgument)
+                            {
+                                // Scriban needs parentheses here: `f (-1)` is a call but `f -1` is a subtraction
+                                leftOperand = ScriptNestedExpression.Wrap(leftOperand, _isKeepTrivia);
+                            }
                         }
                         break;
                 }
@@ -235,6 +246,7 @@ namespace Scriban.Parsing
                     if (_isLiquid && Current.Type == TokenType.Comma && functionCall is not null)
                     {
                         NextToken(); // Skip the comma for arguments in a function call
+                        isStartOfNegativeLiquidArgument = Current.Type == TokenType.Minus;
                     }
 
                     // Parse Member expression are expected to be followed only by an identifier
@@ -410,7 +422,7 @@ namespace Scriban.Parsing
                     // Handle binary operators here
                     ScriptBinaryOperator binaryOperatorType;
                     int newPrecedence;
-                    if (TryBinaryOperator(out binaryOperatorType, out newPrecedence) || (_isLiquid && TryLiquidBinaryOperator(out binaryOperatorType, out newPrecedence)))
+                    if (!isStartOfNegativeLiquidArgument && (TryBinaryOperator(out binaryOperatorType, out newPrecedence) || (_isLiquid && TryLiquidBinaryOperator(out binaryOperatorType, out newPrecedence))))
                     {
                         if (originalMode == ParseExpressionMode.WhenExpression && binaryOperatorType == ScriptBinaryOperator.Or)
                         {
