@@ -568,7 +568,59 @@ namespace Scriban.Tests
                     false,                              // fromEnd
                     "Hello, world. Goodbye, world.",    // expected
                 },
+                // Case-insensitive from start
+                new object [] {
+                    "World, world, world.",             // source
+                    "world",                            // match
+                    "buddy",                            // replace
+                    false,                              // fromEnd
+                    "buddy, world, world.",             // expected
+                },
+                // Case-insensitive from end
+                new object [] {
+                    "world, world, World.",             // source
+                    "world",                            // match
+                    "buddy",                            // replace
+                    true,                               // fromEnd
+                    "world, world, buddy.",             // expected
+                },
             };
+
+            [TestCase("{{ 'Hello hello' | string.remove_first 'hello' }}", " hello")]
+            [TestCase("{{ 'hello Hello' | string.remove_last 'hello' }}", "hello ")]
+            [TestCase("{{ 'HELLO' | string.replace_first 'hello' 'bye' }}", "bye")]
+            public void TestReplaceAndRemoveKeepNativeDefaults(string script, string expected)
+            {
+                Assert.That(Template.Parse(script).Render(), Is.EqualTo(expected));
+            }
+
+            [Test]
+            public void ClrReplacementKeepsIgnoreCaseDefault()
+            {
+                Assert.AreEqual("X hello", StringFunctions.ReplaceFirst("Hello hello", "hello", "X"));
+                Assert.AreEqual("hello X", StringFunctions.ReplaceFirst("hello Hello", "hello", "X", true));
+                Assert.AreEqual(" hello", StringFunctions.RemoveFirst("Hello hello", "hello"));
+                Assert.AreEqual("hello ", StringFunctions.RemoveLast("hello Hello", "hello"));
+            }
+
+            [TestCase(true)]
+            [TestCase(false)]
+            public void TestLiquidReplacementIsCaseSensitive(bool convert)
+            {
+                var template = Template.ParseLiquid("{{ 'Hello hello' | replace_first: 'hello', 'bye' }}|{{ 'Hello hello' | remove_first: 'hello' }}|" +
+                    "{{ 'hello Hello' | replace_last: 'hello', 'bye' }}|{{ 'hello Hello' | remove_last: 'hello' }}",
+                    parserOptions: new ParserOptions { LiquidFunctionsToScriban = convert });
+                Assert.That(template.Render(), Is.EqualTo("Hello bye|Hello |bye Hello| Hello"));
+            }
+
+            [Test]
+            public void LiquidReplacementRespectsLimits()
+            {
+                var context = new LiquidTemplateContext { LimitToString = 5 };
+                var template = Template.ParseLiquid("{{ 'ab' | replace_last: 'a', 'ccccc' }}");
+                Assert.Throws<ScriptRuntimeException>(() => template.Render(context));
+                Assert.AreEqual("A", Template.ParseLiquid("{{ 'Aa' | replace_last: 'a' }}").Render());
+            }
 
             [Test]
             public void TestPadLeft()
