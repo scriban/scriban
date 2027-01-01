@@ -309,6 +309,8 @@ As you can notice, Scriban will translate a call to a liquid tag to the correspo
 
 ## Supported filters
 
+`newline_to_br` replaces LF and CRLF with `<br />` followed by LF. It leaves a bare CR intact. Unlike the native `html.newline_to_br`, this Liquid alias can be reassigned or replaced by an imported function.
+
 By default, all liquid filters are translated to scriban [builtin functions](builtins/readme.md) (through objects like `string` or `array`)
 
 The translation is performed by the [TryLiquidToScriban](https://github.com/lunet-io/scriban/blob/4ecb68deab3065c3163d46e3b51956712ec75e49/src/Scriban/Functions/LiquidBuiltinsFunctions.cs#L30) function at parsing time.

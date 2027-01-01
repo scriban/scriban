@@ -1716,6 +1716,54 @@ f(1)
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestLiquidNewlineToBr(bool liquidFunctionsToScriban)
+        {
+            var parserOptions = new ParserOptions { LiquidFunctionsToScriban = liquidFunctionsToScriban };
+            var template = Template.ParseLiquid("{{ text | newline_to_br }}|{{ '' | newline_to_br }}|{{ text | escape | newline_to_br }}", parserOptions: parserOptions);
+            Assert.False(template.HasErrors, template.Messages.ToString());
+
+            var result = template.Render(new { text = "<a>\nb\r\nc\rd" });
+
+            Assert.AreEqual("<a><br />\nb<br />\nc\rd||&lt;a&gt;<br />\nb<br />\nc\rd", result);
+        }
+
+        [Test]
+        public void TestLiquidNewlineToBrAssignmentAndImport()
+        {
+            var assignment = Template.ParseLiquid("{% assign newline_to_br = 'x' %}{{ newline_to_br }}");
+            Assert.AreEqual("x", assignment.Render(new LiquidTemplateContext()));
+
+            var context = new LiquidTemplateContext();
+            context.BuiltinObject.Import("newline_to_br", new Func<string, string>(text => $"custom {text}"));
+            Assert.AreEqual("custom a", Template.ParseLiquid("{{ 'a' | newline_to_br }}").Render(context));
+        }
+
+        [Test]
+        public void TestLiquidNewlineToBrLimitAndNativeBehavior()
+        {
+            var context = new LiquidTemplateContext { LimitToString = 7 };
+            var filter = Template.ParseLiquid("{{ '\r\n' | newline_to_br }}");
+            Assert.AreEqual("<br />\n", filter.Evaluate(context));
+            context.LimitToString = 6;
+            Assert.Throws<ScriptRuntimeException>(() => filter.Evaluate(context));
+            Assert.AreEqual("<br />\r\n<br />\r", Template.Parse("{{ '\\r\\n\\r' | html.newline_to_br }}").Render());
+        }
+
+        [Test]
+        public void TestLiquidNewlineToBrCanBeOverridden()
+        {
+            var template = Template.ParseLiquid("{{ 'a' | newline_to_br }}");
+            var scriptObject = new ScriptObject();
+            scriptObject.Import("newline_to_br", new Func<string, string>(text => $"custom {text}"));
+
+            // A filter registered by the application still wins over the built-in one
+            var context = new LiquidTemplateContext();
+            context.PushGlobal(scriptObject);
+            Assert.AreEqual("custom a", template.Render(context));
+        }
+
         [Test]
         public void TestImportedFunctionPipeValueUsesFirstArgument()
         {

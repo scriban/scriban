@@ -99,6 +99,20 @@ namespace Scriban.Functions
         /// </summary>
         private sealed class DefaultBuiltins : ScriptObject
         {
+            private static string NewlineToBr(TemplateContext context, string? text)
+            {
+                if (text is null || text.Length == 0) return string.Empty;
+
+                // Liquid normalizes CRLF but preserves a bare CR, unlike html.newline_to_br.
+                long length = text.Length;
+                for (var i = 0; i < text.Length; i++)
+                {
+                    if (text[i] == '\n') length += i > 0 && text[i - 1] == '\r' ? 5 : 6;
+                }
+                StringFunctions.VerifyResultStringLength(context, length);
+                return text.Replace("\r\n", "\n").Replace("\n", "<br />\n");
+            }
+
             [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Importing static members from the known LiquidBuiltinsFunctions type.")]
             public DefaultBuiltins() : base(50, false)
             {
@@ -133,7 +147,8 @@ namespace Scriban.Functions
                 SetValue("map", array["map"], true);
                 SetValue("minus", math["minus"], true);
                 SetValue("modulo", math["modulo"], true);
-                //SetValue("newline_to_br", html["newline_to_br"], true);
+                // Keep the new alias writable for existing assignments and application-provided filters.
+                SetValue("newline_to_br", DynamicCustomFunction.Create(new Func<TemplateContext, string?, string>(NewlineToBr)), false);
                 SetValue("plus", math["plus"], true);
                 SetValue("prepend", str["prepend"], true);
                 SetValue("remove", str["remove"], true);
