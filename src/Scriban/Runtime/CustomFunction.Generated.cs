@@ -1,5 +1,5 @@
 // ----------------------------------------------------------------------------------
-// This file was automatically generated - 12/29/2026 10:50:55 by Scriban.DelegateCodeGen
+// This file was automatically generated - 01/01/2027 14:56:02 by Scriban.DelegateCodeGen
 // DOT NOT EDIT THIS FILE MANUALLY
 // ----------------------------------------------------------------------------------
 
@@ -44,6 +44,9 @@ namespace Scriban.Runtime
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.DateTimeFunctions).GetMethod(nameof(Scriban.Functions.DateTimeFunctions.AddMilliseconds), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(DateTime), typeof(double) }, null), method => new FunctionDateTime_DateTime_double(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.DateTimeFunctions).GetMethod(nameof(Scriban.Functions.DateTimeFunctions.AddMonths), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(DateTime), typeof(int) }, null), method => new FunctionDateTime_DateTime_int(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.DateTimeFunctions).GetMethod(nameof(Scriban.Functions.DateTimeFunctions.AddYears), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(DateTime), typeof(int) }, null), method => new FunctionDateTime_DateTime_int(method));
+            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.CeilDecimal), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(Decimal) }, null), method => new FunctionDecimal_Decimal(method));
+            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.FloorDecimal), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(Decimal) }, null), method => new FunctionDecimal_Decimal(method));
+            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.RoundDecimal), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(Decimal), typeof(int) }, null), method => new FunctionDecimal_Decimal_int___Opt(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Ceil), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(double) }, null), method => new Functiondouble_double(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Floor), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(double) }, null), method => new Functiondouble_double(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Round), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(double), typeof(int) }, null), method => new Functiondouble_double_int___Opt(method));
@@ -84,11 +87,8 @@ namespace Scriban.Runtime
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.ArrayFunctions).GetMethod(nameof(Scriban.Functions.ArrayFunctions.Cycle), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(IList), typeof(object) }, null), method => new Functionobject_TemplateContext_SourceSpan_IList_object___Opt(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Random), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(int), typeof(int) }, null), method => new Functionobject_TemplateContext_SourceSpan_int_int(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Abs), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object) }, null), method => new Functionobject_TemplateContext_SourceSpan_object(method));
-            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Ceil), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object) }, null), method => new Functionobject_TemplateContext_SourceSpan_object(method));
-            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Floor), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object) }, null), method => new Functionobject_TemplateContext_SourceSpan_object(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.ObjectFunctions).GetMethod(nameof(Scriban.Functions.ObjectFunctions.Eval), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object) }, null), method => new Functionobject_TemplateContext_SourceSpan_object(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.ObjectFunctions).GetMethod(nameof(Scriban.Functions.ObjectFunctions.EvalTemplate), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object) }, null), method => new Functionobject_TemplateContext_SourceSpan_object(method));
-            AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Round), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object), typeof(int) }, null), method => new Functionobject_TemplateContext_SourceSpan_object_int___Opt(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Minus), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object), typeof(object) }, null), method => new Functionobject_TemplateContext_SourceSpan_object_object(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Modulo), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object), typeof(object) }, null), method => new Functionobject_TemplateContext_SourceSpan_object_object(method));
             AddBuiltinFunctionDelegate(typeof(Scriban.Functions.MathFunctions).GetMethod(nameof(Scriban.Functions.MathFunctions.Plus), BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, new[] { typeof(TemplateContext), typeof(SourceSpan), typeof(object), typeof(object) }, null), method => new Functionobject_TemplateContext_SourceSpan_object_object(method));
@@ -385,6 +385,53 @@ namespace Scriban.Runtime
             {
                 var callerSpan = callerContext?.Span ?? context.CurrentSpan;
                 var arg0 = ConvertStructArgument<DateTime>(context, callerSpan, arguments[0], 0);
+                var arg1 = ConvertStructArgument<int>(context, callerSpan, arguments[1], 1);
+
+                return _delegate(arg0, arg1);
+            }
+        }
+
+        /// <summary>
+        /// Optimized custom function for: Decimal (Decimal)
+        /// </summary>
+        private partial class FunctionDecimal_Decimal : DynamicCustomFunction
+        {
+            private delegate Decimal InternalDelegate(Decimal arg0);
+
+            private readonly InternalDelegate _delegate;
+
+            public FunctionDecimal_Decimal(MethodInfo method) : base(method)
+            {
+                _delegate = (InternalDelegate)method.CreateDelegate(typeof(InternalDelegate));
+            }
+
+            public override object? Invoke(TemplateContext context, ScriptNode? callerContext, ScriptArray arguments, ScriptBlockStatement? blockStatement)
+            {
+                var callerSpan = callerContext?.Span ?? context.CurrentSpan;
+                var arg0 = ConvertStructArgument<Decimal>(context, callerSpan, arguments[0], 0);
+
+                return _delegate(arg0);
+            }
+        }
+
+        /// <summary>
+        /// Optimized custom function for: Decimal (Decimal, int = ...)
+        /// </summary>
+        private partial class FunctionDecimal_Decimal_int___Opt : DynamicCustomFunction
+        {
+            private delegate Decimal InternalDelegate(Decimal arg0, int arg1);
+
+            private readonly InternalDelegate _delegate;
+
+            public FunctionDecimal_Decimal_int___Opt(MethodInfo method) : base(method)
+            {
+                _delegate = (InternalDelegate)method.CreateDelegate(typeof(InternalDelegate));
+            }
+
+            public override object? Invoke(TemplateContext context, ScriptNode? callerContext, ScriptArray arguments, ScriptBlockStatement? blockStatement)
+            {
+                var callerSpan = callerContext?.Span ?? context.CurrentSpan;
+                var arg0 = ConvertStructArgument<Decimal>(context, callerSpan, arguments[0], 0);
                 var arg1 = ConvertStructArgument<int>(context, callerSpan, arguments[1], 1);
 
                 return _delegate(arg0, arg1);
@@ -1099,30 +1146,6 @@ namespace Scriban.Runtime
                 var arg0 = ConvertNullableReferenceArgument<object>(context, callerSpan, arguments[0], 0);
 
                 return _delegate(context, callerSpan, arg0);
-            }
-        }
-
-        /// <summary>
-        /// Optimized custom function for: object (TemplateContext, SourceSpan, object, int = ...)
-        /// </summary>
-        private partial class Functionobject_TemplateContext_SourceSpan_object_int___Opt : DynamicCustomFunction
-        {
-            private delegate object InternalDelegate(TemplateContext arg0, SourceSpan arg1, object? arg2, int arg3);
-
-            private readonly InternalDelegate _delegate;
-
-            public Functionobject_TemplateContext_SourceSpan_object_int___Opt(MethodInfo method) : base(method)
-            {
-                _delegate = (InternalDelegate)method.CreateDelegate(typeof(InternalDelegate));
-            }
-
-            public override object? Invoke(TemplateContext context, ScriptNode? callerContext, ScriptArray arguments, ScriptBlockStatement? blockStatement)
-            {
-                var callerSpan = callerContext?.Span ?? context.CurrentSpan;
-                var arg0 = ConvertNullableReferenceArgument<object>(context, callerSpan, arguments[0], 0);
-                var arg1 = ConvertStructArgument<int>(context, callerSpan, arguments[1], 1);
-
-                return _delegate(context, callerSpan, arg0, arg1);
             }
         }
 

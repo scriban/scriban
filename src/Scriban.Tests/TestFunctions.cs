@@ -696,19 +696,36 @@ namespace Scriban.Tests
                 TestParser.AssertTemplate("text(1,4) : error : minValue must be greater than maxValue", "{{ math.random 11 10 }}");
             }
 
-            [TestCase("1.02", "{{ 1.015m | math.round 2 }}")]
+            [TestCase("1.02", "{{ 1.015m | math.round_decimal 2 }}")]
             [TestCase("1.02", "{{ 1.015m | math.format '0.00' }}")]
-            [TestCase("2", "{{ 1.5m | math.round }}")]
-            [TestCase("1234567890123456.78", "{{ 1234567890123456.785m | math.round 2 }}")]
-            [TestCase("12345678901234567", "{{ 12345678901234567.8m | math.floor }}")]
-            [TestCase("12345678901234568", "{{ 12345678901234567.1m | math.ceil }}")]
-            [TestCase("true", "{{ (1.015m | math.round 2) == 1.02m }}")]
+            [TestCase("2", "{{ 1.5m | math.round_decimal }}")]
+            [TestCase("1234567890123456.78", "{{ 1234567890123456.785m | math.round_decimal 2 }}")]
+            [TestCase("12345678901234567", "{{ 12345678901234567.8m | math.floor_decimal }}")]
+            [TestCase("12345678901234568", "{{ 12345678901234567.1m | math.ceil_decimal }}")]
+            [TestCase("true", "{{ (1.015m | math.round_decimal 2) == 1.02m }}")]
             [TestCase("1.01", "{{ 1.015 | math.round 2 }}")]
             [TestCase("5|4|5", "{{ 5 | math.round }}|{{ 4.6 | math.floor }}|{{ 4.3 | math.ceil }}")]
             [TestCase("0|0|0", "{{ null | math.round }}|{{ null | math.floor }}|{{ null | math.ceil }}")]
             public void TestRoundingKeepsDecimals(string expected, string script)
             {
                 TestParser.AssertTemplate(expected, script);
+            }
+
+            [Test]
+            public void DecimalRoundingIsExplicit()
+            {
+                var context = new TemplateContext();
+                foreach (var name in new[] { "ceil", "floor", "round" })
+                {
+                    Assert.That(Template.Evaluate($"1.20m | math.{name}", context), Is.TypeOf<double>());
+                    Assert.That(Template.Evaluate($"1.20m | math.{name}_decimal", context), Is.TypeOf<decimal>());
+                }
+                Assert.That(Template.Evaluate("1.20m | math.round 2", context), Is.TypeOf<double>().And.EqualTo(1.2));
+                Assert.Throws<ScriptRuntimeException>(() => Template.Evaluate("1.2m | math.round 16", context));
+                Assert.Throws<ScriptRuntimeException>(() => Template.Evaluate("1.2m | math.round_decimal 29", context));
+                Assert.AreEqual(1.2m, Template.Evaluate("1.2m | math.round_decimal 28", context));
+                Assert.AreEqual(-1.02m, Template.Evaluate("-1.015m | math.round_decimal 2", context));
+                Assert.AreEqual(2m, Template.Evaluate("2.5m | math.round_decimal", context));
             }
 
             [Test]
