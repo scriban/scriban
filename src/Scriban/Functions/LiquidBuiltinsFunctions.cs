@@ -32,6 +32,11 @@ namespace Scriban.Functions
         {
             // We copy the default scriban objects
             BuiltinFunctions.CopyWritableCloneTo(BuiltinFunctions.Default, this);
+            // Converted Liquid filters call the string members on this context's private clone.
+            var strings = this["string"] as ScriptObject ?? throw new InvalidOperationException("Missing builtin `string` object.");
+            strings.SetValue("remove_first", Default["remove_first"], true);
+            strings.SetValue("replace_first", Default["replace_first"], true);
+
             // And we create the liquid alias
             BuiltinFunctions.CopyWritableCloneTo(Default, this);
         }
@@ -137,9 +142,18 @@ namespace Scriban.Functions
                 SetValue("plus", math["plus"], true);
                 SetValue("prepend", str["prepend"], true);
                 SetValue("remove", str["remove"], true);
-                SetValue("remove_first", str["remove_first"], true);
+                SetValue("remove_first", DynamicCustomFunction.Create(new Func<TemplateContext, string?, string?, string>(
+                    (context, text, remove) => StringFunctions.LiquidReplaceFirst(context, text, remove))), true);
+                SetValue("remove_last", DynamicCustomFunction.Create(new Func<TemplateContext, string?, string?, string>(
+                    (context, text, remove) => StringFunctions.LiquidReplaceFirst(context, text, remove, fromEnd: true))), false);
                 SetValue("replace", str["replace"], true);
-                SetValue("replace_first", str["replace_first"], true);
+                SetValue("replace_first", DynamicCustomFunction.Create(new Func<TemplateContext, string?, string?, string?, bool, string>(StringFunctions.LiquidReplaceFirst)), true);
+                SetValue("replace_last", DynamicCustomFunction.Create(new Func<TemplateContext, string?, string?, string?, string>(
+                    ReplaceLast)), false);
+
+                static string ReplaceLast(TemplateContext context, string? text, string? match, string? replace = null)
+                    => StringFunctions.LiquidReplaceFirst(context, text, match, replace, true);
+
                 SetValue("reverse", array["reverse"], true);
                 SetValue("round", math["round"], true);
                 SetValue("rstrip", str["rstrip"], true);

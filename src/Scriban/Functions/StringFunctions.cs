@@ -620,7 +620,7 @@ namespace Scriban.Functions
 
         /// <summary>
         /// Removes the first occurrence of a substring from a string.
-        /// The comparison is ordinal: case-sensitive and independent of the current culture.
+        /// The comparison is ordinal and case-insensitive. Liquid replacement and removal filters are case-sensitive.
         /// </summary>
         /// <param name="text">The input string</param>
         /// <param name="remove">The first occurence of substring to remove from the `text` string</param>
@@ -644,7 +644,7 @@ namespace Scriban.Functions
 
         /// <summary>
         /// Removes the last occurrence of a substring from a string.
-        /// The comparison is ordinal: case-sensitive and independent of the current culture.
+        /// The comparison is ordinal and case-insensitive. Liquid replacement and removal filters are case-sensitive.
         /// </summary>
         /// <param name="text">The input string</param>
         /// <param name="remove">The last occurence of substring to remove from the `text` string</param>
@@ -722,6 +722,16 @@ namespace Scriban.Functions
         [ScriptMemberIgnore]
         public static string ReplaceFirst(string? text, string? match, string? replace, bool fromEnd = false)
         {
+            return ReplaceFirstCore(text, match, replace, fromEnd, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static string LiquidReplaceFirst(TemplateContext context, string? text, string? match, string? replace = null, bool fromEnd = false)
+        {
+            return ReplaceFirstCore(text, match, replace, fromEnd, StringComparison.Ordinal, context);
+        }
+
+        private static string ReplaceFirstCore(string? text, string? match, string? replace, bool fromEnd, StringComparison comparison, TemplateContext? context = null)
+        {
             if (text is null || text.Length == 0)
             {
                 return string.Empty;
@@ -729,19 +739,22 @@ namespace Scriban.Functions
 
             if (match is null || match.Length == 0)
             {
+                if (context is not null) VerifyResultStringLength(context, text.Length);
                 return text;
             }
             var replaceValue = replace ?? string.Empty;
 
             var indexOfMatch = fromEnd
-                ? text.LastIndexOf(match, StringComparison.Ordinal)
-                : text.IndexOf(match, StringComparison.Ordinal);
+                ? text.LastIndexOf(match, comparison)
+                : text.IndexOf(match, comparison);
 
             if (indexOfMatch < 0)
             {
+                if (context is not null) VerifyResultStringLength(context, text.Length);
                 return text;
             }
 
+            if (context is not null) VerifyResultStringLength(context, (long)text.Length - match.Length + replaceValue.Length);
             var builder = GetTempStringBuilder();
             try
             {
@@ -759,7 +772,7 @@ namespace Scriban.Functions
 
         /// <summary>
         /// Replaces the first occurrence of a string with a substring.
-        /// The comparison is ordinal: case-sensitive and independent of the current culture.
+        /// The comparison is ordinal and case-insensitive. Liquid replacement and removal filters are case-sensitive.
         /// </summary>
         /// <param name="context">The template context</param>
         /// <param name="text">The input string</param>

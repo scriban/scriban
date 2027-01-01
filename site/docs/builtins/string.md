@@ -581,7 +581,7 @@ string.remove_first <text> <remove>
 #### Description
 
 Removes the first occurrence of a substring from a string.
-The comparison is ordinal: case-sensitive and independent of the current culture.
+The comparison is ordinal and case-insensitive. Liquid replacement and removal filters are case-sensitive.
 
 #### Arguments
 
@@ -612,7 +612,7 @@ string.remove_last <text> <remove>
 #### Description
 
 Removes the last occurrence of a substring from a string.
-The comparison is ordinal: case-sensitive and independent of the current culture.
+The comparison is ordinal and case-insensitive. Liquid replacement and removal filters are case-sensitive.
 
 #### Arguments
 
@@ -674,7 +674,7 @@ string.replace_first <text> <match> <replace> <fromEnd: False>?
 #### Description
 
 Replaces the first occurrence of a string with a substring.
-The comparison is ordinal: case-sensitive and independent of the current culture.
+The comparison is ordinal and case-insensitive. Liquid replacement and removal filters are case-sensitive.
 
 #### Arguments
 
