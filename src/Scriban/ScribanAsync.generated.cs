@@ -2471,6 +2471,9 @@ namespace Scriban.Syntax
             }
 
             bool newPipe = context.CurrentPipeArguments is null;
+            // No catch and rethrow here: on .NET each rethrow keeps the frames of the previous one,
+            // so an error in a deep recursion overflows the stack while it unwinds.
+            bool succeeded = false;
             try
             {
                 // Push a new pipe arguments
@@ -2493,18 +2496,17 @@ namespace Scriban.Syntax
                     throw new ScriptRuntimeException(to.Span, $"Pipe expression destination `{to}` is not a valid function ");
                 }
 
+                succeeded = true;
                 return result;
-            }
-            catch
-            {
-                // If we have an exception clear all the pipe froms
-                newPipe = false; // Don't try to clear the pipe
-                context.ClearPipeArguments();
-                throw;
             }
             finally
             {
-                if (newPipe)
+                // If we have an exception clear all the pipe froms
+                if (!succeeded)
+                {
+                    context.ClearPipeArguments();
+                }
+                else if (newPipe)
                 {
                     context.PopPipeArguments();
                 }

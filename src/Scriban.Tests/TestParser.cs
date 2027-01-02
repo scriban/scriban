@@ -123,6 +123,16 @@ namespace Scriban.Tests
             Assert.AreEqual(input, template.ToText());
         }
 
+        // Used to end the process with a stack overflow instead of reaching the recursive limit
+        [TestCase("{{ func f; f | math.abs; end; f }}")]
+        [TestCase("{{ func f; (f + 1) | math.abs; end; f }}")]
+        public void TestRecursionThroughPipeReachesTheLimit(string input)
+        {
+            var template = Template.Parse(input);
+            Assert.Throws<ScriptRuntimeException>(() => template.Render());
+            Assert.ThrowsAsync<ScriptRuntimeException>(async () => await template.RenderAsync());
+        }
+
         [Test]
         public void TestScribanIfElseFunction()
         {
