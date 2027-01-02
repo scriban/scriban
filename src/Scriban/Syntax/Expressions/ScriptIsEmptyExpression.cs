@@ -38,6 +38,8 @@ namespace Scriban.Syntax
         {
             base.PrintTo(printer);
             printer.Write(QuestionToken);
+            // `?` followed by `?`, `!` or `.` is lexed as another operator
+            printer.ExpectSpaceBefore("?!.");
         }
 
         public override bool CanHaveLeadingTrivia()
