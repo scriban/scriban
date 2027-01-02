@@ -100,6 +100,9 @@ namespace Scriban.Tests
         [TestCase("{{ 1 + +x }}", "{{1+ +x}}", "3")]
         [TestCase("{{ y = 5; x + ++y }}", "{{y=5; x+ ++y}}", "8")]
         [TestCase("{{ y = 5; - --y }}", "{{y=5; - --y}}", "-4")]
+        [TestCase("{{ x.empty? ?? 1 }}", "{{x.empty? ??1}}", "false")]
+        [TestCase("{{ x.empty? ? 1 : 2 }}", "{{x.empty? ? 1:2}}", "2")]
+        [TestCase("{{ x.empty? ?! 1 }}", "{{x.empty? ?!1}}", "1")]
         public void TestToTextKeepsTokensApart(string input, string expectedText, string expectedResult)
         {
             var template = Template.Parse(input);
