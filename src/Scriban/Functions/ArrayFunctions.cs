@@ -1158,13 +1158,14 @@ namespace Scriban.Functions
             {
                 if (element == item || (element is not null && element.Equals(item))) return true;
                 if (element is Enum e && CompareEnum(e, item)) return true;
+                if (IsSameNumber(element, item)) return true;
             }
 
             return false;
         }
 
         /// <summary>
-        /// Returns if a `list` contains a specific `item`.
+        /// Returns if a `list` contains a specific `item`. Numbers are compared by value, so an `int` can match a `long`.
         /// </summary>
         /// <param name="context">The template context</param>
         /// <param name="span">The source span</param>
@@ -1193,9 +1194,18 @@ namespace Scriban.Functions
                 context.StepLoop(span, loopType);
                 if (element == item || (element is not null && element.Equals(item))) return true;
                 if (element is Enum e && CompareEnum(e, item)) return true;
+                if (IsSameNumber(element, item)) return true;
             }
 
             return false;
+        }
+
+        // Equals is always false for numbers of different types, e.g. an int and a long
+        private static bool IsSameNumber(object? x, object? y)
+        {
+            return x is not null && y is not null && x.GetType() != y.GetType()
+                && MathFunctions.IsNumber(x) && MathFunctions.IsNumber(y)
+                && SortComparer.Instance.Compare(x, y) == 0;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
