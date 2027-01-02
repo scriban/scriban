@@ -198,7 +198,8 @@ namespace Scriban
 
             HandleEos(node);
 
-            if (_hasEndOfStatement)
+            // A block writes no text itself, an empty one must not forget the end of statement
+            if (_hasEndOfStatement && !IsBlockOrPage(node))
             {
                 _hasEndOfStatement = false;
                 _expectEndOfStatement = false;

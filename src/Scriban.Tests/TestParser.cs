@@ -123,6 +123,15 @@ namespace Scriban.Tests
             Assert.AreEqual(input, template.ToText());
         }
 
+        [TestCase("{{ case x\nwhen 1\n## c ##\nwhen 2\n2\nend }}")]
+        [TestCase("{{ case x\nwhen 1\n## c ##\nelse\n2\nend }}")]
+        [TestCase("{{ case x; when 1; when 2; 2; end }}")]
+        public void TestToTextWithEmptyWhenAddsNoSemiColon(string input)
+        {
+            var template = Template.Parse(input, lexerOptions: new LexerOptions { KeepTrivia = true });
+            Assert.AreEqual(input, template.ToText());
+        }
+
         [Test]
         public void TestScribanIfElseFunction()
         {
