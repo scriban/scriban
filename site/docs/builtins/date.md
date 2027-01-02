@@ -289,6 +289,8 @@ date.parse <text> <pattern>? <culture>?
 Parses the specified input string to a date object.
 The patterns `%x` and `%X` use the culture's short date and long time patterns and can be combined.
 The modifier `%g` selects invariant culture for the entire input pattern, regardless of its position.
+For two-digit numeric fields, `-` and `_` accept one or two digits. Using `_` also allows leading and inner whitespace
+throughout the input, so `%_d/%_m/%Y` can read ` 5/ 1/2016`. Use `%Y` with four digits for the full year.
 Inputs with `Z` or an explicit UTC offset are converted to the host's local time, which can change the calendar date.
 For example, `2021/11/30 09:50:23Z` and `20/01/2022 08:32:48 +00:00` (with culture `en-GB`) represent UTC instants,
 but their rendered dates depend on the host's time zone. The examples below omit offsets so their dates do not depend on the time zone.
@@ -427,18 +429,22 @@ Suppose that `date.now` would return the date `2013-09-12 22:49:27 +0530`, the f
 | `"%Z"` |  `"+05:30"`       | Gives Time Zone of the time
 | `"%%"` |  `"%"`            | Output the character `%`
 
+A flag between `%` and the letter changes how the value is written: `-` removes the padding of a number, `_` pads it with spaces, `0` pads it with zeros, and `^` converts the value to upper case. For example, `%-d/%-m` gives `5/1` for 2016-01-05 and `%^b` gives `JAN`.
+
 For Gregorian calendars, `%U` and `%W` count from the first Sunday and Monday respectively, not the culture's week rule. For example, 2016-01-01 gives `00 00` and 2016-01-05 gives `01 01` (previously `02 02` with invariant culture). Other calendars retain their week rules.
 
 Note that the format is using a good part of the ruby format ([source](http://apidock.com/ruby/DateTime/strftime))
-> **input** [Try out](/?template=%7B%7B%20date.parse%20%272016%2F01%2F05%27%20%7C%20date.to_string%20%27%25d%20%25b%20%25Y%27%20%7D%7D%0A%7B%7B%20date.parse%20%272016%2F01%2F05%27%20%7C%20date.to_string%20%27%25d%20%25B%20%25Y%27%20%27fr-FR%27%20%7D%7D&model=%7B%7D)
+> **input** [Try out](/?template=%7B%7B%20date.parse%20%272016%2F01%2F05%27%20%7C%20date.to_string%20%27%25d%20%25b%20%25Y%27%20%7D%7D%0A%7B%7B%20date.parse%20%272016%2F01%2F05%27%20%7C%20date.to_string%20%27%25d%20%25B%20%25Y%27%20%27fr-FR%27%20%7D%7D%0A%7B%7B%20date.parse%20%272016%2F01%2F05%27%20%7C%20date.to_string%20%27%25B%20%25-d%2C%20%25Y%27%20%7D%7D&model=%7B%7D)
 ```scriban-html
 {{ "{{" }} date.parse '2016/01/05' | date.to_string '%d %b %Y' {{ "}}" }}
 {{ "{{" }} date.parse '2016/01/05' | date.to_string '%d %B %Y' 'fr-FR' {{ "}}" }}
+{{ "{{" }} date.parse '2016/01/05' | date.to_string '%B %-d, %Y' {{ "}}" }}
 ```
 > **output**
 ```html
 05 Jan 2016
 05 janvier 2016
+January 5, 2016
 ```
 
 #### Arguments

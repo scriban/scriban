@@ -272,7 +272,7 @@ namespace Scriban.Functions
 
         private static readonly Regex PlusFollowedByNumberRegex = new Regex(@"\+\d");
 
-        private static string? ParseCustomFormat(CultureInfo culture, string? pattern, out CultureInfo cultureOverride, int limitToString = 0, TemplateContext? context = null)
+        private static string? ParseCustomFormat(CultureInfo culture, string? pattern, out CultureInfo cultureOverride, ref DateTimeStyles styles, int limitToString = 0, TemplateContext? context = null)
         {
             cultureOverride = culture;
             if (pattern is null)
@@ -303,6 +303,7 @@ namespace Scriban.Functions
                 if (c == '%' && (i + 1) < pattern.Length)
                 {
                     i++;
+                    var flag = ReadFlag(pattern, ref i);
                     var format = pattern[i];
 
                     // The invariant culture override was resolved before expanding patterns.
@@ -318,6 +319,12 @@ namespace Scriban.Functions
                             throw new ArgumentException($"The pattern %{format} is not supported for the parse method", nameof(pattern));
                         }
                         var expanded = ExpandStandardFormat(formatterPair.Item2, cultureOverride);
+                        if (flag is '-' or '_' && expanded.Length == 2 && PaddedNumberFormats.IndexOf(format) >= 0)
+                        {
+                            // "dd" only accepts two digits, "%d" accepts one or two.
+                            if (expanded[0] != '%') expanded = "%" + expanded[1];
+                            if (flag == '_') styles |= DateTimeStyles.AllowLeadingWhite | DateTimeStyles.AllowInnerWhite;
+                        }
                         StringFunctions.VerifyResultStringLength(limitToString, (long)builder.Length + expanded.Length);
                         builder.Append(expanded);
                     }
@@ -360,7 +367,7 @@ namespace Scriban.Functions
             var dateTimeStyle = hasOffset || hasZ ? DateTimeStyles.None : DateTimeStyles.AssumeLocal;
 
             var currentCulture = (culture is not null ? MathFunctions.GetCultureInfo(culture) : context.CurrentCulture) ?? context.CurrentCulture;
-            var customFormat = ParseCustomFormat(currentCulture, pattern, out var inputCulture, context.LimitToString, context);
+            var customFormat = ParseCustomFormat(currentCulture, pattern, out var inputCulture, ref dateTimeStyle, context.LimitToString, context);
 
             var result = new DateTime();
             if (customFormat is not null)
@@ -401,6 +408,8 @@ namespace Scriban.Functions
         /// Parses the specified input string to a date object.
         /// The patterns `%x` and `%X` use the culture's short date and long time patterns and can be combined.
         /// The modifier `%g` selects invariant culture for the entire input pattern, regardless of its position.
+        /// For two-digit numeric fields, `-` and `_` accept one or two digits. Using `_` also allows leading and inner whitespace
+        /// throughout the input, so `%_d/%_m/%Y` can read ` 5/ 1/2016`. Use `%Y` with four digits for the full year.
         /// Inputs with `Z` or an explicit UTC offset are converted to the host's local time, which can change the calendar date.
         /// For example, `2021/11/30 09:50:23Z` and `20/01/2022 08:32:48 +00:00` (with culture `en-GB`) represent UTC instants,
         /// but their rendered dates depend on the host's time zone. The examples below omit offsets so their dates do not depend on the time zone.
@@ -533,16 +542,20 @@ namespace Scriban.Functions
         /// | `"%Z"` |  `"+05:30"`       | Gives Time Zone of the time
         /// | `"%%"` |  `"%"`            | Output the character `%`
         ///
+        /// A flag between `%` and the letter changes how the value is written: `-` removes the padding of a number, `_` pads it with spaces, `0` pads it with zeros, and `^` converts the value to upper case. For example, `%-d/%-m` gives `5/1` for 2016-01-05 and `%^b` gives `JAN`.
+        ///
         /// For Gregorian calendars, `%U` and `%W` count from the first Sunday and Monday respectively, not the culture's week rule. For example, 2016-01-01 gives `00 00` and 2016-01-05 gives `01 01` (previously `02 02` with invariant culture). Other calendars retain their week rules.
         ///
         /// Note that the format is using a good part of the ruby format ([source](http://apidock.com/ruby/DateTime/strftime))
         /// ```scriban-html
         /// {{ date.parse '2016/01/05' | date.to_string '%d %b %Y' }}
         /// {{ date.parse '2016/01/05' | date.to_string '%d %B %Y' 'fr-FR' }}
+        /// {{ date.parse '2016/01/05' | date.to_string '%B %-d, %Y' }}
         /// ```
         /// ```html
         /// 05 Jan 2016
         /// 05 janvier 2016
+        /// January 5, 2016
         /// ```
         /// </summary>
         /// <param name="datetime">The input datetime to format</param>
@@ -597,6 +610,35 @@ namespace Scriban.Functions
             return (thursday.DayOfYear - 1) / 7 + 1;
         }
 
+        // The specifiers that write a number padded with zeros or spaces. The zeros of the fractions %L and %N are not padding.
+        private const string PaddedNumberFormats = "CdeHIjklmMSUVWyY";
+
+        /// <summary>
+        /// Moves <paramref name="index"/> from a flag to its specifier, for example from <c>-</c> to <c>d</c> in <c>%-d</c>.
+        /// Returns null and keeps the index if there is no flag or no known specifier after it.
+        /// </summary>
+        private static char? ReadFlag(string pattern, ref int index)
+        {
+            var flag = pattern[index];
+            if (flag is not ('-' or '_' or '0' or '^') || index + 1 >= pattern.Length) return null;
+
+            var format = pattern[index + 1];
+            if (format == '%' || !Formats.ContainsKey(format)) return null;
+
+            index++;
+            return flag;
+        }
+
+        private static string ApplyFlag(string text, char format, char flag, CultureInfo culture)
+        {
+            if (flag == '^') return text.ToUpper(culture);
+            if (PaddedNumberFormats.IndexOf(format) < 0) return text;
+
+            var number = text.TrimStart(' ', '0');
+            if (number.Length == 0) number = "0";
+            return flag == '-' ? number : number.PadLeft(text.Length, flag == '_' ? ' ' : '0');
+        }
+
         private static string FormatDateTime(DateTime datetime, string pattern, CultureInfo culture, int limitToString, TemplateContext? context = null)
         {
             var builder = new StringBuilder();
@@ -608,6 +650,7 @@ namespace Scriban.Functions
                 if (c == '%' && (i + 1) < pattern.Length)
                 {
                     i++;
+                    var flag = ReadFlag(pattern, ref i);
                     var format = pattern[i];
 
                     // Switch to invariant culture
@@ -621,6 +664,10 @@ namespace Scriban.Functions
                     {
                         var formatter = formatterPair.Item1;
                         var text = formatter.Invoke(datetime, culture);
+                        if (flag is not null)
+                        {
+                            text = ApplyFlag(text, format, flag.Value, culture);
+                        }
                         StringFunctions.VerifyResultStringLength(limitToString, (long)builder.Length + text.Length);
                         builder.Append(text);
                     }
