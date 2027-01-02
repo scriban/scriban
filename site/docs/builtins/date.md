@@ -289,6 +289,8 @@ date.parse <text> <pattern>? <culture>?
 Parses the specified input string to a date object.
 The patterns `%x` and `%X` use the culture's short date and long time patterns and can be combined.
 The modifier `%g` selects invariant culture for the entire input pattern, regardless of its position.
+For two-digit numeric fields, `-` and `_` accept one or two digits. Using `_` also allows leading and inner whitespace
+throughout the input, so `%_d/%_m/%Y` can read ` 5/ 1/2016`. Use `%Y` with four digits for the full year.
 Inputs with `Z` or an explicit UTC offset are converted to the host's local time, which can change the calendar date.
 For example, `2021/11/30 09:50:23Z` and `20/01/2022 08:32:48 +00:00` (with culture `en-GB`) represent UTC instants,
 but their rendered dates depend on the host's time zone. The examples below omit offsets so their dates do not depend on the time zone.

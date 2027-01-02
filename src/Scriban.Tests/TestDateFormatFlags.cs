@@ -38,6 +38,22 @@ public class TestDateFormatFlags
         TestParser.AssertTemplate("January 5, 2016 at 9:07 AM", "{{ '2016-01-05 09:07:00' | date: '%B %-d, %Y at %-I:%M %p' }}", ScriptLang.Liquid);
     }
 
+    [TestCase("%_d/%_m/%Y %_H:%_M:%_S", "2016-01-05 09:07:03")]
+    [TestCase("%_e/%_m/%Y %_k:%_M:%_S", "2016-12-15 19:37:03")]
+    public void SpacePaddedFieldsRoundTrip(string pattern, string text)
+    {
+        TestParser.AssertTemplate(text,
+            "{{ value = date.parse '" + text + "' | date.to_string '" + pattern + "' 'en-GB'; " +
+            "date.parse value '" + pattern + "' culture:'en-GB' | date.to_string '%Y-%m-%d %H:%M:%S' }}");
+    }
+
+    [TestCase("%d/%m/%Y")]
+    [TestCase("%-d/%-m/%Y")]
+    public void WithoutSpaceFlagParsingStaysStrict(string pattern)
+    {
+        TestParser.AssertTemplate("0001", "{{ date.parse ' 5/ 1/2016' '" + pattern + "' culture:'en-GB' | date.to_string '%Y' }}");
+    }
+
     [TestCase("5/1/2016", "%-d/%-m/%Y")]
     [TestCase("05/01/2016", "%-d/%-m/%Y")]
     [TestCase("5 JAN 2016", "%-d %^b %Y")]
